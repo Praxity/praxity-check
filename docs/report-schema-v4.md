@@ -119,8 +119,12 @@ entry for that check, page and state:
 ```
 
 `selected` counts the controls the check attempted. `measured` counts those it
-could measure; the rest could not be measured, for example because focus could
-not move to them. `skipped` lists a CSS selector for each control beyond the
+could measure. For `stateContrast`, a control counts once if Check reached
+hover or focus and could evaluate that state against the starting state. A
+control that requires manual review in every reached state adds nothing to the
+measured count. Its manual review requests remain in the report.
+
+`skipped` lists a CSS selector for each control beyond the
 limit, taken from the same page snapshot as `total`. `state` is `initial`,
 `dark` or a declared scenario ID, and `colorScheme` is `light` or `dark`, so a
 scenario checked in both colour schemes gives two distinguishable entries.

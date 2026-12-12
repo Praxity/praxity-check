@@ -165,6 +165,10 @@ const SCOPE_FRAMES = `<!doctype html><html lang="en"><head><title>Frame sources<
 <iframe title="Inline data" src="data:text/html,${"x".repeat(100_050)}"></iframe>
 </body></html>`;
 
+const STATE_UNREACHED = (pad: string, tail: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unreached states</title>
+<style>body { background: #fff; } .inert { pointer-events: none; } .gradient { background: linear-gradient(#036, #69c); color: #fff; }
+#dim { color: #005ea8; } #dim:hover, #dim:focus { color: #b7b7b7; }</style></head><body><h1>Unreached states</h1>${pad}${tail}<button id="next">Next</button></body></html>`;
+
 const SCOPE_AXE = `<!doctype html><html lang="en"><head><title>Axe nested scope</title></head><body>
 <h1>Visible content</h1><iframe title="Embedded exercise" srcdoc="<button></button>"></iframe><div id="host"></div>
 <script>document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = "<button></button>";</script>
@@ -415,6 +419,9 @@ describe("automated checks fire on known defects", () => {
 		await writeFile(join(root, "hidden-first.html"), HIDDEN_FIRST);
 		await writeFile(join(root, "repeated-blocks.html"), REPEATED_BLOCKS);
 		await writeFile(join(root, "scope-frames.html"), SCOPE_FRAMES);
+		await writeFile(join(root, "state-inert.html"), STATE_UNREACHED(`<button class="inert" disabled>Locked</button>`.repeat(60), ""));
+		await writeFile(join(root, "state-gradient.html"), STATE_UNREACHED(`<button class="gradient">Shaded</button>`.repeat(60), ""));
+		await writeFile(join(root, "state-mixed.html"), STATE_UNREACHED(`<button class="inert" disabled>Locked</button>`.repeat(57), `<button class="gradient">Shaded</button><a id="dim" href="#dim">Open practice set</a><button id="plain">Plain</button>`));
 		server = await serve(root);
 		browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
 	});
@@ -1161,6 +1168,28 @@ describe("automated checks fire on known defects", () => {
 		const cleanResult = await focusNotObscured(clean, "controls-at-cap.html");
 		await clean.close();
 		assert.deepEqual([cleanResult.findings, cleanResult.untested, cleanResult.partial, cleanResult.notes], [[], undefined, undefined, []], "measured controls with no defect are neither untested nor partial");
+	});
+
+	test("stateContrast counts a control as measured only when hover or focus reached it and could be evaluated", async () => {
+		const run = async (file: string) => {
+			const page = await open(file);
+			const result = await stateContrast(page, file);
+			await page.close();
+			return result;
+		};
+		for (const file of ["state-inert.html", "state-gradient.html"]) {
+			const result = await run(file);
+			assert.deepEqual(result.partial?.map((entry) => [entry.selected, entry.measured, entry.skipped]), [[60, 0, ["button#next"]]], file);
+			assert.deepEqual(result.untested?.map((entry) => entry.reason), [`stateContrast measured none of the 60 selected controls on ${file}`], file);
+		}
+		assert.equal((await run("state-inert.html")).needsReview?.length, 0, "unreached states produced review items");
+		assert.equal((await run("state-gradient.html")).needsReview?.filter((item) => item.rule === "state-contrast-compositing").length, 120, "manual review items for every reached state must remain");
+
+		const mixed = await run("state-mixed.html");
+		assert.equal(mixed.untested, undefined);
+		assert.deepEqual(mixed.partial?.map((entry) => [entry.selected, entry.measured, entry.total]), [[60, 2, 61]]);
+		assert.deepEqual(mixed.findings.filter((finding) => finding.rule === "state-text-contrast").map((finding) => [finding.selector, finding.evidence.split(";")[0]]).sort(), [["a#dim", "focus"], ["a#dim", "hover"]]);
+		assert.deepEqual(mixed.needsReview?.map((item) => item.evidence.split(";")[0]).sort(), ["focus", "hover"]);
 	});
 
 	test("skipped controls inside repeated block ids keep unique selectors", async () => {

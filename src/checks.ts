@@ -1745,7 +1745,9 @@ export async function stateContrast(page: Page, pageId: string): Promise<CheckRe
 		try {
 			await target.hover({ force: true, timeout: 500 });
 			hover.push(await target.evaluate(
-				(el, [probe, colors, locate]) => ((0, eval)(probe) as (node: HTMLElement, helpers: string, selector: string) => StateContrastSnapshot | null)(el as HTMLElement, colors, locate),
+				(el, [probe, colors, locate]) => el.matches(":hover")
+					? ((0, eval)(probe) as (node: HTMLElement, helpers: string, selector: string) => StateContrastSnapshot | null)(el as HTMLElement, colors, locate)
+					: null,
 				[STATE_CONTRAST_SNAPSHOT, COLOR_HELPERS, UNIQUE_SELECTOR] as const,
 			));
 		} catch {
@@ -1817,7 +1819,7 @@ export async function stateContrast(page: Page, pageId: string): Promise<CheckRe
 			});
 		}
 	}
-	const measured = base.filter((before, i) => before && (hover[i] || focus[i])).length;
+	const measured = base.filter((before, i) => before && !before.manual && [hover[i], focus[i]].some((after) => after && !after.manual)).length;
 	return { findings, needsReview, ...controlCoverage("stateContrast", "hover and focus contrast", pageId, controls, measured) };
 }
 
