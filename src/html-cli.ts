@@ -22,7 +22,7 @@ const USAGE = `Usage:
   praxity-check setup [--yes] [pdf|html|browser|java|verapdf] [--from <folder>] [--list]
   praxity-check compare-pdf <before.json> <after.json> [--json]
   praxity-check prepare-review <folder|zip> [--allow-network] [--output <new-directory>]
-  praxity-check prepare-review <pdf> --tier inference --checks accessibility|design [--focus visual|usability] [--output <new-directory>] [--pages 1,3] [--audience <text>] [--use <text>]
+  praxity-check prepare-review <pdf> --tier inference [--checks accessibility|design|accessibility,design] [--focus visual|usability] [--output <new-directory>] [--pages 1,3] [--audience <text>] [--use <text>]
   praxity-check screen-reader <folder|zip> --page <html> --control <name> --expected <phrase> --take-screen-control --allow-network
 
 Options:

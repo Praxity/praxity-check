@@ -98,6 +98,52 @@ there are no named untested checks. This is an additive schema-v4 field, like
 the optional review and feedback fields. Older v4 reports may omit it; absence
 does not establish that every check ran. Both remain valid baselines.
 
+## Checks limited to some controls
+
+`focusIndicators`, `stateContrast` and `focusNotObscured` select at most 60
+controls per page and state. When a page has more, `partialChecks` records an
+entry for that check, page and state:
+
+```json
+{
+  "check": "focusNotObscured",
+  "page": "lesson.html",
+  "state": "initial",
+  "colorScheme": "light",
+  "selected": 60,
+  "measured": 58,
+  "total": 62,
+  "skipped": ["button#b60", "button#b61"],
+  "reason": "This check selects at most 60 controls per page and state, and measured 58 of them. The other 2 of 62 controls were not tested."
+}
+```
+
+`selected` counts the controls the check attempted. `measured` counts those it
+could measure. For `stateContrast`, a control counts once if Check reached
+hover or focus and could evaluate that state against the starting state. A
+control that requires manual review in every reached state adds nothing to the
+measured count. Its manual review requests remain in the report.
+
+`skipped` lists a CSS selector for each control beyond the
+limit, taken from the same page snapshot as `total`. `state` is `initial`,
+`dark` or a declared scenario ID, and `colorScheme` is `light` or `dark`, so a
+scenario checked in both colour schemes gives two distinguishable entries.
+
+If a check measures at least one control, the limit alone does not add to
+`counts.checksNotRun`. Findings describe only the controls measured. If the
+check selects controls but measures none, it records an `untested` evaluation
+with the reason. Any controls beyond the limit still appear in `partialChecks`.
+A page with no controls produces neither entry.
+
+Each `partialChecks` entry also appears in `feedback.coverage` with
+`status: "partial"`. For a scenario, use `partialChecks` to distinguish the
+two colour schemes. Whole-check evaluations count a given check only once per
+page and scenario, even if neither colour scheme yielded a measurement.
+
+New reports always include `partialChecks`. The list is empty when the limit
+excluded no controls. Older v4 reports may omit the field. Its absence does
+not establish that every control was checked.
+
 ## Environment and rulesets
 
 `environment` records the Node runtime, Chromium version, viewport, and colour
@@ -137,10 +183,10 @@ file's SHA-256, so a folder and ZIP with identical file contents share a revisio
 Local assets count, including CSS and scripts. Ordinary deterministic reports
 without imported reviews omit this hash and remain unbound to a content revision.
 
-New HTML reviews use `schemaVersion: "html-review-2"`. Version 1 reviews remain
-importable. An HTML review stays beside the bundle's
-`manifest.json` and `evidence.json`. The import verifies its content revision and
-retained evidence hash. Findings identify the primary candidate, its page and
+HTML review imports accept only `schemaVersion: "html-review-2"`. Prepare a new
+review if an older version is rejected. Save the review as `review.json` in the
+bundle folder, beside `manifest.json` and `evidence.json`. The import verifies its
+content revision and retained evidence hash. Findings identify the primary candidate, its page and
 rendered DOM state; executed-behavior claims must cite its recorded action traces.
 Coverage lists reviewed pages and candidates, not all duplicate occurrences or
 whole-page accessibility. The full schema travels in `review.schema.json`.
@@ -150,6 +196,24 @@ to 16 MiB. Unknown identities, unsupported domains, invented fields and stale
 local assets reject the import. Hashes bind artifacts, not reviewer honesty or
 current runtime state. Review questions and suggestions remain distinct from
 model observations of defects, and none establishes conformance.
+
+New HTML bundles list unexamined frames, shadow roots and untested actions
+in `gaps`. For example, Check may record Escape in a dialog without testing
+how it opens or where focus returns. Each entry has `page`,
+`kind` and `reason`. `kind` is `same-origin-frame`, `open-shadow-root`,
+`unavailable-frame`, `closed-shadow-root` or `interaction`; an `interaction` entry
+also gives the component category (`surface`, such as `dialogs`) and `selector`. Frame and shadow-root entries
+are grouped by page and kind, so the number of entries is not a number of
+components. A gap marks missing evidence and makes coverage partial. Collection limits
+or unreviewed evidence can also make coverage partial. Preparation sends no key to a component that focus cannot reach, such as a
+hidden tab list or a disabled toggle, and records an `interaction` gap instead.
+Frame entries give the frame's title and, for web addresses, its host and path;
+`data:` and other non-web sources give only the scheme, and a malformed address
+is reported as invalid. Declarative closed shadow roots, written as
+`<template shadowrootmode="closed">`, cannot be detected, so they produce no
+`closed-shadow-root` entry. An `html-review-2`
+review still imports when its bundle predates `gaps`. Check then treats retained
+components with no recorded interaction as gaps.
 
 Version 2 adds `claim: "coverage"` for a `needs-context` question about missing
 evidence. It may have no action traces and cannot represent an observed defect
@@ -173,9 +237,11 @@ reviews of the same evidence by different reviewers. Actions and confidence
 appear only when the source supplies them.
 
 Coverage keeps `untested` and `cantTell` outcomes. Its `purpose` distinguishes
-extraction from checks and review. `status` describes retained validator evidence
-or reviewed pages, independently of any outcome. Partial reviews list the pages
-reviewed. Human review remains untested until performed. HTML review imports bind
+extraction from checks and review. `status` describes retained validator evidence,
+reviewed pages or a check limited to some controls, independently of any outcome.
+Partial reviews list the pages reviewed. An imported HTML review is `partial` when
+its retained evidence has gaps, and each gap appears as a coverage entry with
+`method: "inference"` and `outcome: "untested"`. Human review remains untested until performed. HTML review imports bind
 feedback to a local content snapshot and retained browser evidence. Ordinary HTML
 deterministic reports lack that revision hash. PDF reviews declare their domains
 and bind the exact retained bundle. Only pdf-review-4 and html-review-2 imports

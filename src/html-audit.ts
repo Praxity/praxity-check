@@ -133,6 +133,7 @@ async function runChecks(page: Page, pageId: string, timeoutMs: number): Promise
 	const evaluations: NonNullable<CheckResult["evaluations"]> = [];
 	const rules = new Map<string, NonNullable<CheckResult["rules"]>[number]>();
 	const untested: NonNullable<CheckResult["untested"]> = [];
+	const partial: NonNullable<CheckResult["partial"]> = [];
 	let timedOut = false;
 	let timer: NodeJS.Timeout | undefined;
 	const timeoutError = new Error(`page audit exceeded ${timeoutMs / 1000}s`);
@@ -162,6 +163,7 @@ async function runChecks(page: Page, pageId: string, timeoutMs: number): Promise
 			evaluations.push(...(result.evaluations ?? []));
 			for (const rule of result.rules ?? []) rules.set(`${rule.id}\0${rule.rulesetVersion}`, rule);
 			untested.push(...(result.untested ?? []));
+			partial.push(...(result.partial ?? []));
 		} catch (error) {
 			const reason = error instanceof Error ? error.message : String(error);
 			unchecked(check, reason);
@@ -189,7 +191,7 @@ async function runChecks(page: Page, pageId: string, timeoutMs: number): Promise
 	} finally {
 		clearTimeout(timer);
 	}
-	return { result: { findings, needsReview, notes, evaluations, rules: [...rules.values()], untested }, timedOut };
+	return { result: { findings, needsReview, notes, evaluations, rules: [...rules.values()], untested, partial }, timedOut };
 }
 
 async function createAuditContext(
@@ -376,6 +378,7 @@ async function auditPages(
 							evaluations: (stateResult.evaluations ?? []).map((evaluation) => ({ ...evaluation, state: scenario.id })),
 							rules: stateResult.rules,
 							untested: (stateResult.untested ?? []).map((evaluation) => ({ ...evaluation, state: scenario.id })),
+							partial: (stateResult.partial ?? []).map((entry) => ({ ...entry, state: scenario.id })),
 						});
 					} catch (error) {
 						const reason = error instanceof Error ? error.message : String(error);
@@ -400,6 +403,7 @@ async function auditPages(
 						state: "initial", outcome: "untested" as const, reason: sharedDestinationReason }] : []),
 					...stateResults.flatMap((state) => state.untested ?? []),
 				];
+				audit.partial = stateResults.flatMap((state) => state.partial ?? []);
 			} finally {
 				try {
 					if (page && !page.isClosed()) await page.close();

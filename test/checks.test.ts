@@ -28,6 +28,7 @@ import {
 	textSpacing,
 	triage,
 	UNIQUE_SELECTOR,
+	describeUnavailableFrames,
 } from "../src/checks.ts";
 import { serve, type StaticServer } from "../src/serve.ts";
 
@@ -143,6 +144,30 @@ const SCOPE_CLEAN = `<!doctype html><html lang="en"><head><title>Complete scope<
 <h1>Visible content</h1><iframe title="Decoration" srcdoc="<p>No controls</p>"></iframe><div id="host"></div>
 <script>document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = "<span>No controls</span>";</script>
 </body></html>`;
+
+const CONTROLS = (count: number) => `<!doctype html><html lang="en"><head><meta name="color-scheme" content="light dark"><title>${count} controls</title></head><body>
+<h1>Controls</h1>${Array.from({ length: count }, (_, i) => `<button id="b${i}">Control ${i}</button>`).join("")}
+</body></html>`;
+
+const HIDDEN_FIRST = `<!doctype html><html lang="en"><head><title>Hidden controls first</title></head><body>
+<h1>Hidden controls first</h1>${Array.from({ length: 60 }, (_, i) => `<button style="display:none">Hidden ${i}</button>`).join("")}<button id="next">Next</button>
+</body></html>`;
+
+const REPEATED_BLOCKS = `<!doctype html><html lang="en"><head><title>Repeated blocks</title></head><body>
+<h1>Repeated blocks</h1>${Array.from({ length: 60 }, (_, i) => `<button>Control ${i}</button>`).join("")}
+<section data-block-id="q"><button>First answer</button></section><section data-block-id="q"><button>Second answer</button></section>
+</body></html>`;
+
+const SCOPE_FRAMES = `<!doctype html><html lang="en"><head><title>Frame sources</title></head><body>
+<h1>Frame sources</h1>
+<iframe title="Outer" srcdoc="<iframe title='Inner' srcdoc='<select><option>A</option></select>'></iframe>"></iframe>
+<iframe title="Broken" sandbox src="https://"></iframe>
+<iframe title="Inline data" src="data:text/html,${"x".repeat(100_050)}"></iframe>
+</body></html>`;
+
+const STATE_UNREACHED = (pad: string, tail: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unreached states</title>
+<style>body { background: #fff; } .inert { pointer-events: none; } .gradient { background: linear-gradient(#036, #69c); color: #fff; }
+#dim { color: #005ea8; } #dim:hover, #dim:focus { color: #b7b7b7; }</style></head><body><h1>Unreached states</h1>${pad}${tail}<button id="next">Next</button></body></html>`;
 
 const SCOPE_AXE = `<!doctype html><html lang="en"><head><title>Axe nested scope</title></head><body>
 <h1>Visible content</h1><iframe title="Embedded exercise" srcdoc="<button></button>"></iframe><div id="host"></div>
@@ -389,6 +414,14 @@ describe("automated checks fire on known defects", () => {
 		await writeFile(join(root, "local-resources.html"), LOCAL_RESOURCES);
 		await writeFile(join(root, "axe-incomplete-contrast.html"), AXE_INCOMPLETE_CONTRAST);
 		await writeFile(join(root, "tone.wav"), toneWav());
+		await writeFile(join(root, "controls-at-cap.html"), CONTROLS(60));
+		await writeFile(join(root, "controls-over-cap.html"), CONTROLS(62));
+		await writeFile(join(root, "hidden-first.html"), HIDDEN_FIRST);
+		await writeFile(join(root, "repeated-blocks.html"), REPEATED_BLOCKS);
+		await writeFile(join(root, "scope-frames.html"), SCOPE_FRAMES);
+		await writeFile(join(root, "state-inert.html"), STATE_UNREACHED(`<button class="inert" disabled>Locked</button>`.repeat(60), ""));
+		await writeFile(join(root, "state-gradient.html"), STATE_UNREACHED(`<button class="gradient">Shaded</button>`.repeat(60), ""));
+		await writeFile(join(root, "state-mixed.html"), STATE_UNREACHED(`<button class="inert" disabled>Locked</button>`.repeat(57), `<button class="gradient">Shaded</button><a id="dim" href="#dim">Open practice set</a><button id="plain">Plain</button>`));
 		server = await serve(root);
 		browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
 	});
@@ -1093,5 +1126,95 @@ describe("automated checks fire on known defects", () => {
 		const flagged = result.findings.map((f) => f.selector ?? "").join(" ");
 		assert.ok(!flagged.includes("#opt"), `sibling-drawn ring was reported as missing: ${flagged}`);
 		assert.ok(flagged.includes("#dead"), `a control with no indicator anywhere was missed: ${flagged}`);
+	});
+
+	test("control-limited checks record the controls they skipped, only when the page exceeds the limit", async () => {
+		const checks = { focusIndicators, stateContrast, focusNotObscured };
+		for (const [name, check] of Object.entries(checks)) {
+			const atCap = await open("controls-at-cap.html");
+			const atCapResult = await check(atCap, "controls-at-cap.html");
+			await atCap.close();
+			assert.deepEqual(atCapResult.partial ?? [], [], `${name} reported skipped controls at the limit`);
+
+			const overCap = await open("controls-over-cap.html");
+			const overCapResult = await check(overCap, "controls-over-cap.html");
+			await overCap.close();
+			assert.equal(overCapResult.untested, undefined, `${name} partial coverage was reported as a check that did not run`);
+			assert.equal(overCapResult.findings.length, 0, `${name} reported skipped controls as defects`);
+			assert.deepEqual(overCapResult.partial?.map(({ reason, ...entry }) => entry), [{
+				check: name, page: "controls-over-cap.html", state: "initial", colorScheme: "light", selected: 60, measured: 60, total: 62, skipped: ["button#b60", "button#b61"],
+			}]);
+			assert.match(overCapResult.partial?.[0]?.reason ?? "", /selects at most 60 controls per page and state, and measured 60 of them\. The other 2 of 62 controls were not tested\./);
+		}
+
+		const dark = await open("controls-over-cap.html");
+		const darkResult = await darkSchemeVisuals(dark, "controls-over-cap.html");
+		await dark.close();
+		assert.deepEqual(darkResult.partial?.map((entry) => [entry.check, entry.state, entry.colorScheme, entry.skipped.length]).sort(), [["focusIndicators", "dark", "dark", 2], ["stateContrast", "dark", "dark", 2]]);
+		assert.ok(darkResult.partial?.every((entry) => entry.reason.startsWith("Dark colour scheme: ")));
+	});
+
+	test("control-limited checks that measure none of the selected controls keep the skipped controls and report the check as not run", async () => {
+		for (const [name, check] of Object.entries({ focusIndicators, stateContrast, focusNotObscured })) {
+			const page = await open("hidden-first.html");
+			const result = await check(page, "hidden-first.html");
+			await page.close();
+			assert.deepEqual(result.partial?.map((entry) => [entry.selected, entry.measured, entry.total, entry.skipped]), [[60, 0, 61, ["button#next"]]], name);
+			assert.deepEqual(result.untested?.map((entry) => [entry.check, entry.reason]), [[name, `${name} measured none of the 60 selected controls on hidden-first.html`]]);
+			assert.ok(!result.notes.some((note) => /^Tested .* on \d+ of/.test(note)), `${name} claimed tested controls: ${result.notes.join(" | ")}`);
+			assert.deepEqual(result.findings, []);
+		}
+		const clean = await open("controls-at-cap.html");
+		const cleanResult = await focusNotObscured(clean, "controls-at-cap.html");
+		await clean.close();
+		assert.deepEqual([cleanResult.findings, cleanResult.untested, cleanResult.partial, cleanResult.notes], [[], undefined, undefined, []], "measured controls with no defect are neither untested nor partial");
+	});
+
+	test("stateContrast counts a control as measured only when hover or focus reached it and could be evaluated", async () => {
+		const run = async (file: string) => {
+			const page = await open(file);
+			const result = await stateContrast(page, file);
+			await page.close();
+			return result;
+		};
+		for (const file of ["state-inert.html", "state-gradient.html"]) {
+			const result = await run(file);
+			assert.deepEqual(result.partial?.map((entry) => [entry.selected, entry.measured, entry.skipped]), [[60, 0, ["button#next"]]], file);
+			assert.deepEqual(result.untested?.map((entry) => entry.reason), [`stateContrast measured none of the 60 selected controls on ${file}`], file);
+		}
+		assert.equal((await run("state-inert.html")).needsReview?.length, 0, "unreached states produced review items");
+		assert.equal((await run("state-gradient.html")).needsReview?.filter((item) => item.rule === "state-contrast-compositing").length, 120, "manual review items for every reached state must remain");
+
+		const mixed = await run("state-mixed.html");
+		assert.equal(mixed.untested, undefined);
+		assert.deepEqual(mixed.partial?.map((entry) => [entry.selected, entry.measured, entry.total]), [[60, 2, 61]]);
+		assert.deepEqual(mixed.findings.filter((finding) => finding.rule === "state-text-contrast").map((finding) => [finding.selector, finding.evidence.split(";")[0]]).sort(), [["a#dim", "focus"], ["a#dim", "hover"]]);
+		assert.deepEqual(mixed.needsReview?.map((item) => item.evidence.split(";")[0]).sort(), ["focus", "hover"]);
+	});
+
+	test("skipped controls inside repeated block ids keep unique selectors", async () => {
+		const page = await open("repeated-blocks.html");
+		const result = await focusIndicators(page, "repeated-blocks.html");
+		const skipped = result.partial?.[0]?.skipped ?? [];
+		const resolved = await page.evaluate((selectors) => selectors.map((selector) => {
+			const matches = document.querySelectorAll(selector);
+			return matches.length === 1 ? matches[0]!.textContent : `${matches.length} matches`;
+		}), skipped);
+		await page.close();
+		assert.deepEqual(resolved, ["First answer", "Second answer"], `selectors: ${JSON.stringify(skipped)}`);
+	});
+
+	test("scopeCoverage finds controls in nested frames and describes malformed and data frame sources without their contents", async () => {
+		const page = await open("scope-frames.html");
+		const result = await scopeCoverage(page, "scope-frames.html");
+		await page.close();
+		assert.match(result.untested?.find((entry) => entry.check === "native-checks:same-origin-frame")?.reason ?? "", /^1 of 2 same-origin frames contain controls/);
+		const unavailable = result.untested?.find((entry) => entry.check === "page-scope:unavailable-frame")?.reason ?? "";
+		assert.match(unavailable, /provider "invalid", title "Broken", URL "invalid URL"/);
+		assert.match(unavailable, /provider "data", title "Inline data", URL "data:"/);
+		assert.ok(unavailable.length < 1_000, `reason has ${unavailable.length} characters`);
+		const many = describeUnavailableFrames(Array.from({ length: 25 }, (_, i) => ({ provider: "example.com", title: `Frame ${i}`, url: "/embed" })));
+		assert.match(many, /^25 frames were unavailable[\s\S]*Frame 19"[^;]*; and 5 more$/);
+		assert.doesNotMatch(many, /Frame 20/);
 	});
 });

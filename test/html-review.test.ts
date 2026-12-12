@@ -7,6 +7,8 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { crc32 } from "node:zlib";
 import { discover } from "../src/discover.ts";
+import { htmlFeedback } from "../src/feedback.ts";
+import { createReport } from "../src/report.ts";
 import { importHtmlReview, readHtmlReviewBundle, validateHtmlReview, writeHtmlReviewBundle, type HtmlReview } from "../src/html-review.ts";
 import { assertOutputOutside, snapshotInput } from "../src/input.ts";
 import { SURFACE_IDS, type prepareInteractionReview } from "../src/interaction-review.ts";
@@ -34,13 +36,13 @@ function zip(entries: Array<[string, string]>) {
 const html = `<!doctype html><html lang="en"><head><title>Synthetic tabs</title><link rel="stylesheet" href="asset.css"></head><body><h1>Sections</h1><div role="tablist" aria-label="Sections"><button role="tab" id="one" aria-selected="true" aria-controls="panel-one">One</button><button role="tab" id="two" tabindex="-1" aria-selected="false" aria-controls="panel-two">Two</button></div><section id="panel-one" role="tabpanel" aria-labelledby="one">First section</section><section id="panel-two" role="tabpanel" aria-labelledby="two" hidden>Second section</section><button></button></body></html>`;
 const css = "body { color: black; background: white; }";
 
-test("retained review import accepts every collection surface id", async (t) => {
+test("retained review import accepts every collection surface id and bundles saved before evidence gaps were recorded", async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "check-html-surfaces-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	const source = join(dir, "source"), bundle = join(dir, "bundle"), reviewPath = join(bundle, "review.json");
 	await mkdir(source);
 	const contentSha256 = digest("synthetic surface evidence");
-	const packet: Awaited<ReturnType<typeof prepareInteractionReview>> = {
+	const packet = {
 		markdown: "Synthetic surface evidence", auditedPages: 1,
 		evidence: {
 			pages: [{ file: "index.html", audited: true }], omitted: 0, perSurfaceCaps: [],
@@ -50,8 +52,9 @@ test("retained review import accepts every collection surface id", async (t) => 
 				dom: { html: `<div id="${surface}"></div>`, aria: "", contextSelector: `#${surface}`, visible: true, related: [] }, traces: [],
 			})),
 		},
-	};
+	} as unknown as Awaited<ReturnType<typeof prepareInteractionReview>>;
 	await writeHtmlReviewBundle(bundle, source, contentSha256, packet, false);
+	assert.ok(!Object.hasOwn(JSON.parse(await readFile(join(bundle, "evidence.json"), "utf8")), "gaps"));
 	const discovery = { pages: [{ file: "index.html", url: "http://127.0.0.1/index.html" }], stubs: [] };
 	const { manifest, evidence } = await readHtmlReviewBundle(reviewPath, contentSha256, discovery);
 	const review: HtmlReview = {
@@ -61,6 +64,12 @@ test("retained review import accepts every collection surface id", async (t) => 
 	await writeFile(reviewPath, JSON.stringify(review));
 	const imported = await importHtmlReview(reviewPath, contentSha256, discovery);
 	assert.deepEqual(imported.retainedEvidence.candidates.map((candidate) => candidate.surface), SURFACE_IDS);
+	const report = createReport("surfaces", false, discovery, [], [], false, { runtime: { name: "node", version: "test" }, browser: null, viewport: null, colorScheme: null }, []);
+	report.inferenceReviews = [imported];
+	const coverage = htmlFeedback(report).coverage.filter((entry) => entry.method === "inference");
+	assert.equal(coverage[0]?.status, "partial", "candidates without recorded interactions are known gaps");
+	assert.deepEqual(coverage.filter((entry) => entry.outcome === "untested").map((entry) => entry.source),
+		SURFACE_IDS.map((_, i) => `/inferenceReviews/0/retainedEvidence/candidates/${i}`));
 });
 
 test("HTML bundle captures real actions, imports retained evidence without browser/check execution and rejects invalid or stale reviews", async (t) => {
@@ -81,6 +90,17 @@ test("HTML bundle captures real actions, imports retained evidence without brows
 	assert.deepEqual(schema.properties.evidenceSha256.enum, [manifest.evidenceSha256]);
 	const candidate = evidence.candidates.find((item: { surface: string }) => item.surface === "tabs");
 	assert.ok(candidate, "real browser must collect tabs");
+	assert.deepEqual(evidence.gaps, [], "a fully exercised top-level tab list has no known gaps");
+	const prompt = await readFile(join(bundle, "review-prompt.md"), "utf8");
+	for (const instruction of [
+		/saves it as review\.json in the bundle folder, beside manifest\.json\./,
+		/For reviewer\.model, use the identifier this prompt supplies for an automated run; otherwise use your actual model identifier\./,
+		/copy the candidate's id from evidence\.json to candidateId and its stateId to stateId\./,
+		/Confidence states how certain the retained evidence makes the observation, independent of its severity\./,
+		/In consequence, state as fact only outcomes the retained evidence shows; describe effects on assistive technology or other conditions the evidence did not test as possibilities to verify\./,
+		/See the packet's omissions, gaps, notes and environment\./,
+	]) assert.match(prompt, instruction);
+	assert.doesNotMatch(prompt, /beside the bundle\./);
 	const trace = candidate.traces.find((item: { action: string }) => item.action === "ArrowRight");
 	assert.match(trace.before, /button#one/); assert.match(trace.after, /button#one/, "defective tab retains focus after ArrowRight");
 	const finding = { page: "index.html", candidateId: candidate.id, stateId: candidate.stateId, check: "accessibility" as const, category: "observed-defect" as const, claim: "executed-behavior" as const, confidence: "high" as const, message: "ArrowRight leaves focus on the first tab.", action: "Move focus to the next tab on ArrowRight.", consequence: "Keyboard users cannot reach the second tab with the expected arrow key.", verification: "Focus the first tab and press ArrowRight.", evidence: { observation: "The recorded ArrowRight action retains button#one as the active element.", traceIds: [trace.id] } };
@@ -112,6 +132,7 @@ test("HTML bundle captures real actions, imports retained evidence without brows
 		assert.equal(report.feedback[category][0].location.rectangle, undefined);
 	}
 	assert.ok(report.feedback.coverage.some((item: { method: string; outcome?: string }) => item.method === "deterministic" && item.outcome === "untested"));
+	assert.deepEqual(report.feedback.coverage.filter((item: { method: string }) => item.method === "inference").map((item: { status?: string }) => item.status), ["complete"]);
 	for (const item of [...report.feedback.findings, ...report.feedback.questions, ...report.feedback.suggestions]) {
 		for (const pointer of [item.source, item.evidence, ...item.provenance]) assert.ok(pointer.slice(1).split("/").reduce((value: Record<string, unknown>, key: string) => value[key], report));
 	}
@@ -168,6 +189,22 @@ test("HTML bundle captures real actions, imports retained evidence without brows
 	await writeFile(reviewPath, JSON.stringify(review));
 	await writeFile(join(bundle, "evidence.json"), "{}");
 	await assert.rejects(importHtmlReview(reviewPath, snapshot.contentSha256, discovery), /SHA-256/);
+	const rehash = async () => {
+		const bytes = JSON.stringify(evidence); await writeFile(join(bundle, "evidence.json"), bytes);
+		await writeFile(join(bundle, "manifest.json"), JSON.stringify({ ...manifest, evidenceSha256: digest(bytes) }));
+	};
+	for (const gap of [
+		{ page: "index.html", kind: "interaction", surface: "tabs", selector: "#missing", reason: "Not recorded." },
+		{ page: "index.html", kind: "page-audit", reason: "Not recorded." },
+		{ page: "unknown.html", kind: "closed-shadow-root", reason: "Not recorded." },
+		{ page: "index.html", kind: "open-shadow-root", selector: candidate.selector, reason: "Not recorded." },
+	]) {
+		evidence.gaps = [gap]; await rehash();
+		await assert.rejects(importHtmlReview(reviewPath, snapshot.contentSha256, discovery), /gap/);
+	}
+	evidence.gaps = [{ page: "index.html", kind: "interaction", surface: "tabs", selector: candidate.selector, reason: "Not recorded." }]; await rehash();
+	assert.equal((await readHtmlReviewBundle(reviewPath, snapshot.contentSha256, discovery)).evidence.gaps?.length, 1);
+	evidence.gaps = [];
 	candidate.surface = ["tabs"];
 	const bytes = JSON.stringify(evidence); await writeFile(join(bundle, "evidence.json"), bytes);
 	await writeFile(join(bundle, "manifest.json"), JSON.stringify({ ...manifest, evidenceSha256: digest(bytes) }));

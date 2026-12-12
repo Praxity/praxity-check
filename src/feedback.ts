@@ -70,6 +70,10 @@ export function htmlFeedback(report: AuditReport): Feedback {
 				rule: "page.audit", domains: ["accessibility"], method: "deterministic", purpose: "check", outcome: "untested",
 				location: { format: "html", page: page.file }, reason: page.triage.reason ?? "Page was not audited.", source: `/pages/${i}`,
 			}]),
+			...report.partialChecks.map((entry, i): FeedbackCoverage => ({
+				rule: entry.check, domains: ["accessibility"], method: "deterministic", purpose: "check", status: "partial",
+				location: { format: "html", page: entry.page, state: entry.state }, reason: entry.reason, source: `/partialChecks/${i}`,
+			})),
 			...report.redirectStubs.map((stub, i): FeedbackCoverage => ({
 				rule: "page.audit", domains: ["accessibility"], method: "deterministic", purpose: "check", outcome: "untested",
 				location: { format: "html", page: stub.file }, source: `/redirectStubs/${i}`,
@@ -84,10 +88,20 @@ export function htmlFeedback(report: AuditReport): Feedback {
 	for (const [i, review] of (report.inferenceReviews ?? []).entries()) {
 		const source = `/inferenceReviews/${i}`;
 		const candidates = review.retainedEvidence.candidates;
+		const gaps = review.retainedEvidence.gaps
+			? review.retainedEvidence.gaps.map((gap, k) => ({ ...gap, source: `${source}/retainedEvidence/gaps/${k}` }))
+			: candidates.flatMap((candidate, k) => candidate.traces.length ? [] : [{
+				page: candidate.page, selector: candidate.selector, reason: candidate.traceNote ?? "No interaction was prepared for this component.", source: `${source}/retainedEvidence/candidates/${k}`,
+			}]);
 		feedback.coverage.push({
 			rule: "html.interaction.inference", domains: ["accessibility"], method: "inference", purpose: "review",
-			status: review.pagesReviewed.length === review.retainedEvidence.pages.length && review.candidatesReviewed.length === candidates.length && !review.retainedEvidence.omitted && !review.retainedEvidence.perSurfaceCaps.length ? "complete" : "partial",
-			source, reason: `${review.candidatesReviewed.length} of ${candidates.length} retained primary candidates reviewed on ${review.pagesReviewed.length} pages. Coverage describes retained evidence, not whole-page accessibility or duplicate occurrences.`,
+			status: review.pagesReviewed.length === review.retainedEvidence.pages.length && review.candidatesReviewed.length === candidates.length && !review.retainedEvidence.omitted && !review.retainedEvidence.perSurfaceCaps.length && !gaps.length ? "complete" : "partial",
+			source, reason: `${review.candidatesReviewed.length} of ${candidates.length} retained primary candidates reviewed on ${review.pagesReviewed.length} pages. Coverage describes retained evidence, not whole-page accessibility or duplicate occurrences.${gaps.length ? ` Known gaps in the retained evidence are listed as ${gaps.length} untested coverage entries, grouped by page and kind or by component.` : ""}`,
+		});
+		for (const gap of gaps) feedback.coverage.push({
+			rule: "html.interaction.inference", domains: ["accessibility"], method: "inference", purpose: "review", outcome: "untested",
+			location: { format: "html", contentSha256: review.contentSha256, page: gap.page, ...(gap.selector ? { selector: gap.selector } : {}) },
+			reason: gap.reason, source: gap.source,
 		});
 		for (const [j, entry] of review.findings.entries()) {
 			const entrySource = `${source}/findings/${j}`;
