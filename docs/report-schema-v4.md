@@ -109,23 +109,36 @@ entry for that check, page and state:
   "check": "focusNotObscured",
   "page": "lesson.html",
   "state": "initial",
+  "colorScheme": "light",
   "selected": 60,
+  "measured": 58,
   "total": 62,
   "skipped": ["button#b60", "button#b61"],
-  "reason": "This check selects at most 60 controls per page and state. The other 2 of 62 controls were not tested. Results cover at most the selected controls."
+  "reason": "This check selects at most 60 controls per page and state, and measured 58 of them. The other 2 of 62 controls were not tested."
 }
 ```
 
-`selected` counts the controls the check attempted. Some of them may still be
-unmeasurable, for example when focus cannot move to them. `skipped` lists a CSS
-selector for each control beyond the limit, taken from the same page snapshot as
-`total`. `state` is `initial`, `dark` or a declared scenario ID.
+`selected` counts the controls the check attempted. `measured` counts those it
+could measure; the rest could not be measured, for example because focus could
+not move to them. `skipped` lists a CSS selector for each control beyond the
+limit, taken from the same page snapshot as `total`. `state` is `initial`,
+`dark` or a declared scenario ID, and `colorScheme` is `light` or `dark`, so a
+scenario checked in both colour schemes gives two distinguishable entries.
 
-A limited check still ran, so it is not an `untested` evaluation and does not add
-to `counts.checksNotRun`. Its findings describe only the selected controls. Each
-entry also appears in `feedback.coverage` with `status: "partial"`. New reports
-always include `partialChecks`, empty when no check skipped controls because of the limit. Older v4
-reports omit it; absence does not establish that every control was checked.
+If a check measures at least one control, the limit alone does not add to
+`counts.checksNotRun`. Findings describe only the controls measured. If the
+check selects controls but measures none, it records an `untested` evaluation
+with the reason. Any controls beyond the limit still appear in `partialChecks`.
+A page with no controls produces neither entry.
+
+Each `partialChecks` entry also appears in `feedback.coverage` with
+`status: "partial"`. For a scenario, use `partialChecks` to distinguish the
+two colour schemes. Whole-check evaluations count a given check only once per
+page and scenario, even if neither colour scheme yielded a measurement.
+
+New reports always include `partialChecks`. The list is empty when the limit
+excluded no controls. Older v4 reports may omit the field. Its absence does
+not establish that every control was checked.
 
 ## Environment and rulesets
 
@@ -188,7 +201,13 @@ how it opens or where focus returns. Each entry has `page`,
 also gives the component category (`surface`, such as `dialogs`) and `selector`. Frame and shadow-root entries
 are grouped by page and kind, so the number of entries is not a number of
 components. A gap marks missing evidence and makes coverage partial. Collection limits
-or unreviewed evidence can also make coverage partial. An `html-review-2`
+or unreviewed evidence can also make coverage partial. Preparation sends no key to a component that focus cannot reach, such as a
+hidden tab list or a disabled toggle, and records an `interaction` gap instead.
+Frame entries give the frame's title and, for web addresses, its host and path;
+`data:` and other non-web sources give only the scheme, and a malformed address
+is reported as invalid. Declarative closed shadow roots, written as
+`<template shadowrootmode="closed">`, cannot be detected, so they produce no
+`closed-shadow-root` entry. An `html-review-2`
 review still imports when its bundle predates `gaps`. Check then treats retained
 components with no recorded interaction as gaps.
 

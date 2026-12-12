@@ -119,7 +119,7 @@ test("not-run counts use structured evaluations and separate pages and skipped s
 test("controls skipped at a check's limit are partial coverage, separate from checks not run", () => {
 	const page = { file: "page.html", url: "http://127.0.0.1/page.html" };
 	const partial = {
-		check: "focusNotObscured", page: "page.html", state: "lesson-open", selected: 60, total: 62,
+		check: "focusNotObscured", page: "page.html", state: "lesson-open", colorScheme: "dark" as const, selected: 60, measured: 58, total: 62,
 		skipped: ["button#b60", "button#b61"], reason: "This check selects at most 60 controls per page and state.",
 	};
 	const report = createReport("course", false, { pages: [page], stubs: [] }, [{

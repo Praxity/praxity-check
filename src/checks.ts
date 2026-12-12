@@ -70,7 +70,9 @@ export interface PartialCheck {
 	check: string;
 	page: string;
 	state: string;
+	colorScheme: "light" | "dark";
 	selected: number;
+	measured: number;
 	total: number;
 	skipped: string[];
 	reason: string;
@@ -117,6 +119,7 @@ export const UNIQUE_SELECTOR = `(el) => {
 			parts.unshift("[data-block-id=" + CSS.escape(blockId) + "]");
 			const candidate = parts.join(" > ");
 			if (document.querySelectorAll(candidate).length === 1) return candidate;
+			parts.shift();
 		}
 		// Mantine's random per-mount prefix makes otherwise identical findings
 		// look new to an exact baseline on every run.
@@ -126,6 +129,7 @@ export const UNIQUE_SELECTOR = `(el) => {
 				parts.unshift(byId);
 				const candidate = parts.join(" > ");
 				if (document.querySelectorAll(candidate).length === 1) return candidate;
+				parts.shift();
 			}
 		}
 		let part = CSS.escape(node.localName);
@@ -252,8 +256,12 @@ export interface PageScope {
 	closedShadowRoots: number;
 }
 
+const MAX_FRAMES_DESCRIBED = 20;
+
 export function describeUnavailableFrames(frames: PageScope["unavailableFrames"]): string {
-	return `${frames.length} frames were unavailable to the page, including cross-origin frames: ${frames.map((frame) => `provider ${JSON.stringify(frame.provider)}, title ${JSON.stringify(frame.title)}, URL ${JSON.stringify(frame.url)}`).join("; ")}`;
+	const listed = frames.slice(0, MAX_FRAMES_DESCRIBED).map((frame) => `provider ${JSON.stringify(frame.provider)}, title ${JSON.stringify(frame.title)}, URL ${JSON.stringify(frame.url)}`);
+	if (frames.length > listed.length) listed.push(`and ${frames.length - listed.length} more`);
+	return `${frames.length} frames were unavailable to the page, including cross-origin frames: ${listed.join("; ")}`;
 }
 
 export async function pageScope(page: Page, controls: string): Promise<PageScope> {
@@ -267,27 +275,28 @@ export async function pageScope(page: Page, controls: string): Promise<PageScope
 
 		const visit = (root: Document | ShadowRoot) => {
 			for (const el of Array.from(root.querySelectorAll("*"))) {
-				if (el instanceof HTMLIFrameElement) {
-					if (el.contentDocument) {
+				if (el.localName === "iframe") {
+					const frame = el as HTMLIFrameElement;
+					const title = (frame.title || "untitled").slice(0, 200);
+					if (frame.contentDocument) {
 						sameOriginFrames++;
-						if (el.contentDocument.querySelector(controls)) framesWithControls++;
-						if (el.contentWindow) {
-							closedShadowRoots += Number(Reflect.get(el.contentWindow, Symbol.for(closedRootKey)) ?? 0);
+						if (frame.contentDocument.querySelector(controls)) framesWithControls++;
+						if (frame.contentWindow) {
+							closedShadowRoots += Number(Reflect.get(frame.contentWindow, Symbol.for(closedRootKey)) ?? 0);
 						}
-						visit(el.contentDocument);
+						visit(frame.contentDocument);
+					} else if (frame.hasAttribute("srcdoc")) {
+						unavailableFrames.push({ provider: "inline", title, url: "srcdoc" });
 					} else {
-						if (el.hasAttribute("srcdoc")) {
-							unavailableFrames.push({ provider: "inline", title: el.title || "untitled", url: "srcdoc" });
-						} else {
-							const source = new URL(el.getAttribute("src") || "about:blank", location.href);
-							unavailableFrames.push({
-								provider: source.hostname || source.protocol.replace(":", ""),
-								title: el.title || "untitled",
-								url: source.origin === location.origin
-									? source.pathname
-									: `${source.origin}${source.pathname}`,
-							});
-						}
+						let source: URL | undefined;
+						try { source = new URL(frame.getAttribute("src") || "about:blank", frame.ownerDocument.baseURI); } catch {}
+						const web = source?.protocol === "http:" || source?.protocol === "https:";
+						unavailableFrames.push({
+							provider: !source ? "invalid" : web ? source.hostname : source.protocol.replace(":", ""),
+							title,
+							url: !source ? "invalid URL" : !web ? source.protocol
+								: (source.origin === location.origin ? source.pathname : `${source.origin}${source.pathname}`).slice(0, 200),
+						});
 					}
 				}
 				if (el.shadowRoot) {
@@ -1172,8 +1181,8 @@ async function markFocusables(page: Page): Promise<number> {
 	);
 }
 
-async function markLimitedControls(page: Page, check: string, pageId: string): Promise<{ total: number; partial: PartialCheck[] }> {
-	const { total, skipped } = await page.evaluate(([selector, mark, limit, locateSource]) => {
+async function markLimitedControls(page: Page): Promise<{ total: number; skipped: string[] }> {
+	return page.evaluate(([selector, mark, limit, locateSource]) => {
 		const locate = (0, eval)(locateSource) as (el: Element) => string;
 		const all = Array.from(document.querySelectorAll<HTMLElement>(selector));
 		all.forEach((el, i) => {
@@ -1181,12 +1190,21 @@ async function markLimitedControls(page: Page, check: string, pageId: string): P
 		});
 		return { total: all.length, skipped: all.slice(limit).map(locate) };
 	}, [FOCUSABLE, MARK, MAX_FOCUS_CHECKS, UNIQUE_SELECTOR] as const);
+}
+
+function controlCoverage(check: string, behavior: string, pageId: string, controls: { total: number; skipped: string[] }, measured: number): Pick<CheckResult, "notes" | "untested" | "partial"> {
+	const { total, skipped } = controls;
+	const selected = total - skipped.length;
+	const none = selected > 0 && measured === 0;
+	const reason = `${check} measured none of the ${selected} selected controls on ${pageId}`;
 	return {
-		total,
-		partial: skipped.length ? [{
-			check, page: pageId, state: "initial", selected: MAX_FOCUS_CHECKS, total, skipped,
-			reason: `This check selects at most ${MAX_FOCUS_CHECKS} controls per page and state. The other ${skipped.length} of ${total} controls were not tested. Results cover at most the selected controls.`,
-		}] : [],
+		notes: none ? [`${reason}. Treat it as not run, not as passed.`]
+			: skipped.length ? [`Tested ${behavior} on ${measured} of ${total} controls on ${pageId}; the rest were not tested.`] : [],
+		...(none ? { untested: [{ type: "check" as const, check, page: pageId, state: "initial", outcome: "untested" as const, reason }] } : {}),
+		...(skipped.length ? { partial: [{
+			check, page: pageId, state: "initial", colorScheme: "light" as const, selected, measured, total, skipped,
+			reason: `This check selects at most ${MAX_FOCUS_CHECKS} controls per page and state, and measured ${measured} of them. The other ${skipped.length} of ${total} controls were not tested.`,
+		}] } : {}),
 	};
 }
 
@@ -1455,9 +1473,8 @@ export async function focusIndicators(page: Page, pageId: string): Promise<Check
 	const notes: string[] = [];
 	await page.addStyleTag({ content: NO_MOTION });
 
-	const { total, partial } = await markLimitedControls(page, "focusIndicators", pageId);
-	const limit = Math.min(total, MAX_FOCUS_CHECKS);
-	if (total > limit) notes.push(`Tested focus indicators on ${limit} of ${total} controls on ${pageId}; the rest were not tested.`);
+	const controls = await markLimitedControls(page);
+	const limit = Math.min(controls.total, MAX_FOCUS_CHECKS);
 
 	const results = await page.evaluate(
 		([attr, count, locate, indicatorNodes]) => {
@@ -1568,12 +1585,8 @@ export async function focusIndicators(page: Page, pageId: string): Promise<Check
 		});
 	}
 
-	if (limit > 0 && results.length === 0) {
-		const reason = `the focus indicator test measured none of ${limit} controls on ${pageId}`;
-		notes.push(`${reason}. Treat it as not run, not as passed.`);
-		return { findings, notes, untested: [{ type: "check", check: "focusIndicators", page: pageId, state: "initial", outcome: "untested", reason }] };
-	}
-	return { findings, notes, partial };
+	const coverage = controlCoverage("focusIndicators", "focus indicators", pageId, controls, results.length);
+	return { findings, ...coverage, notes: [...notes, ...coverage.notes] };
 }
 
 interface StateContrastSnapshot {
@@ -1720,10 +1733,9 @@ async function stateContrastSnapshots(
 
 export async function stateContrast(page: Page, pageId: string): Promise<CheckResult> {
 	await page.addStyleTag({ content: NO_MOTION });
-	const { total, partial } = await markLimitedControls(page, "stateContrast", pageId);
-	const limit = Math.min(total, MAX_FOCUS_CHECKS);
-	const notes = total > limit ? [`Tested hover and focus contrast on ${limit} of ${total} controls on ${pageId}; the rest were not tested.`] : [];
-	if (limit === 0) return { findings: [], notes };
+	const controls = await markLimitedControls(page);
+	const limit = Math.min(controls.total, MAX_FOCUS_CHECKS);
+	if (limit === 0) return { findings: [], notes: [] };
 
 	const original = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
 	const base = await stateContrastSnapshots(page, limit, false);
@@ -1805,7 +1817,8 @@ export async function stateContrast(page: Page, pageId: string): Promise<CheckRe
 			});
 		}
 	}
-	return { findings, needsReview, notes, partial };
+	const measured = base.filter((before, i) => before && (hover[i] || focus[i])).length;
+	return { findings, needsReview, ...controlCoverage("stateContrast", "hover and focus contrast", pageId, controls, measured) };
 }
 
 export async function nonTextContrast(page: Page, pageId: string): Promise<CheckResult> {
@@ -2029,12 +2042,13 @@ export async function nonTextContrast(page: Page, pageId: string): Promise<Check
 }
 
 export async function focusNotObscured(page: Page, pageId: string): Promise<CheckResult> {
-	const { total, partial } = await markLimitedControls(page, "focusNotObscured", pageId);
-	const limit = Math.min(total, MAX_FOCUS_CHECKS);
-	const covered = await page.evaluate(
+	const controls = await markLimitedControls(page);
+	const limit = Math.min(controls.total, MAX_FOCUS_CHECKS);
+	const { covered, measured } = await page.evaluate(
 		([attr, count, locate]) => {
 			const original = { x: scrollX, y: scrollY };
 			const out: Array<{ index: number; cover: string; rect: string; where: string; label: string }> = [];
+			let measured = 0;
 			const selector = (0, eval)(locate) as (el: Element) => string;
 			const alpha = (value: string) => Number(value.match(/[\d.]+/g)?.[3] ?? 1);
 			for (let i = 0; i < count; i++) {
@@ -2051,6 +2065,7 @@ export async function focusNotObscured(page: Page, pageId: string): Promise<Chec
 					right: Math.min(innerWidth, rect.right), bottom: Math.min(innerHeight, rect.bottom),
 				};
 				if (visible.right <= visible.left || visible.bottom <= visible.top) continue;
+				measured++;
 				const point = { x: (visible.left + visible.right) / 2, y: (visible.top + visible.bottom) / 2 };
 				const stack = document.elementsFromPoint(point.x, point.y);
 				const focusIndex = stack.findIndex((hit) => hit === el || el.contains(hit));
@@ -2076,7 +2091,7 @@ export async function focusNotObscured(page: Page, pageId: string): Promise<Chec
 				}
 			}
 			scrollTo(original.x, original.y);
-			return out;
+			return { covered: out, measured };
 		},
 		[MARK_ATTR, limit, UNIQUE_SELECTOR] as const,
 	);
@@ -2093,8 +2108,7 @@ export async function focusNotObscured(page: Page, pageId: string): Promise<Chec
 			basis: "WCAG 2.4.11 Focus Not Obscured (Minimum) (AA)",
 			rule: "focus-not-obscured",
 		})),
-		notes: total > limit ? [`Tested whether focus stays visible on ${limit} of ${total} controls on ${pageId}; the rest were not tested.`] : [],
-		partial,
+		...controlCoverage("focusNotObscured", "whether focus stays visible", pageId, controls, measured),
 	};
 }
 
@@ -2537,7 +2551,7 @@ export async function darkSchemeVisuals(page: Page, pageId: string): Promise<Che
 					...evaluation,
 					state: "dark",
 				})));
-				partial.push(...(result.partial ?? []).map((entry) => ({ ...entry, state: "dark" })));
+				partial.push(...(result.partial ?? []).map((entry) => ({ ...entry, state: "dark", colorScheme: "dark" as const, reason: `Dark colour scheme: ${entry.reason}` })));
 				notes.push(...result.notes.map((note) => `dark colour scheme: ${note}`));
 			} catch (error) {
 				const reason = error instanceof Error ? error.message : String(error);

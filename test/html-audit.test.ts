@@ -433,3 +433,23 @@ test("initial context creation failure still rejects the audit", async (t) => {
 	const options = await fixture(t, { "index.html": `${CONTENT}</main></body></html>` });
 	await assert.rejects(auditHtml({ ...options, scenarios: [] }), /initial context fixture failed/);
 });
+
+test("partial coverage keeps the colour scheme beside the scenario state", async (t) => {
+	const options = await fixture(t, {
+		"index.html": `<!doctype html><html lang="en"><head><meta name="color-scheme" content="light dark"><title>Menu</title></head><body><main><h1>Menu</h1>
+		<button id="open">Open menu</button><div id="menu"></div>
+		<script>document.querySelector('#open').onclick = () => {
+			document.querySelector('#menu').innerHTML = Array.from({ length: 61 }, (_, i) => '<button>Item ' + i + '</button>').join('');
+		};</script></main></body></html>`,
+	});
+	const result = await auditHtml({ ...options, scenarios: [{ id: "menu-open", page: "index.html", actions: [{ action: "click", selector: "#open" }] }] });
+	const partial = result.pages[0]?.partial ?? [];
+	assert.deepEqual(partial.map((entry) => [entry.check, entry.state, entry.colorScheme, entry.total]).sort(), [
+		["focusIndicators", "menu-open", "dark", 62], ["focusIndicators", "menu-open", "light", 62],
+		["focusNotObscured", "menu-open", "light", 62],
+		["stateContrast", "menu-open", "dark", 62], ["stateContrast", "menu-open", "light", 62],
+	]);
+	const report = createReport("menu", false, { pages: options.pages, stubs: [] }, result.pages, [], false, { runtime: { name: "node", version: "test" }, ...result.environment }, []);
+	const coverage = report.feedback.coverage.filter((entry) => entry.status === "partial" && entry.rule === "focusIndicators");
+	assert.equal(new Set(coverage.map((entry) => entry.reason)).size, 2, "light and dark entries must be distinguishable in feedback");
+});

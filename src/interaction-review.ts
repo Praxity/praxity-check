@@ -284,12 +284,21 @@ async function record(page: Page, rootSelector: string, action: string, run: () 
 	return { setup, action, before, after: await dynamicState(page, rootSelector) };
 }
 
+async function focusOn(target: Locator): Promise<boolean> {
+	await target.focus();
+	return target.evaluate((element) => element.contains(document.activeElement));
+}
+
+function unfocused(what: string): PreparedTraces {
+	return { traces: [], note: `Focus did not move to ${what}, so no key was sent.`, unexercised: true };
+}
+
 async function tabTraces(page: Page, root: Locator, selector: string): Promise<PreparedTraces> {
 	const tabs = root.locator('[role="tab"]');
 	if (await tabs.count() < 2) return { traces: [], note: "Fewer than two tabs; no axis trace was safe to prepare." };
 	const selected = root.locator('[role="tab"][aria-selected="true"]').first();
 	const start = await selected.count() ? selected : tabs.first();
-	await start.focus();
+	if (!await focusOn(start)) return unfocused("the selected or first tab");
 	const vertical = (await root.getAttribute("aria-orientation")) === "vertical";
 	const next = vertical ? "ArrowDown" : "ArrowRight";
 	const previous = vertical ? "ArrowUp" : "ArrowLeft";
@@ -316,7 +325,11 @@ async function disclosureTraces(page: Page, root: Locator, selector: string): Pr
 				const resetNote = await settle(page);
 				if (resetNote) note += ` Reset before Space: ${resetNote}`;
 			}
-			await control.focus();
+			if (!await focusOn(control)) {
+				note += ` Focus did not move to the disclosure control, so ${key} was not sent.`;
+				unexercised = true;
+				continue;
+			}
 			traces.push(await record(page, selector, key, () => page.keyboard.press(key), "Focused the disclosure control from a fresh page load."));
 			const openedDialog = await root.evaluate((element) => {
 				const target = document.getElementById(element.getAttribute("aria-controls") ?? "");
@@ -326,8 +339,8 @@ async function disclosureTraces(page: Page, root: Locator, selector: string): Pr
 				traces.push(await record(page, selector, "Tab", () => page.keyboard.press("Tab")));
 				traces.push(await record(page, selector, "Escape", () => page.keyboard.press("Escape")));
 				if (await root.getAttribute("aria-expanded") === "true") {
-					await control.focus();
-					traces.push(await record(page, selector, `${key} (restore)`, () => page.keyboard.press(key), "Escape did not close the dialog; refocused its trigger."));
+					if (await focusOn(control)) traces.push(await record(page, selector, `${key} (restore)`, () => page.keyboard.press(key), "Escape did not close the dialog; refocused its trigger."));
+					else note += ` Focus did not return to the trigger, so ${key} (restore) was not sent.`;
 				}
 				note += " Containment and background interaction need a dedicated dialog trace.";
 				unexercised = true;
@@ -350,7 +363,7 @@ async function formTraces(page: Page, root: Locator, selector: string): Promise<
 	if (await radios.count() < 2) return { traces: [], note: "No multi-option radio group was available; validation was not triggered automatically." };
 	const checked = root.locator('input[type="radio"]:checked, [role="radio"][aria-checked="true"]').first();
 	const start = await checked.count() ? checked : radios.first();
-	await start.focus();
+	if (!await focusOn(start)) return unfocused("the checked or first radio");
 	return {
 		traces: [
 			await record(page, selector, "ArrowDown", () => page.keyboard.press("ArrowDown"), "Focused the checked radio, or the first radio when none was checked."),
@@ -366,7 +379,7 @@ async function choiceTraces(page: Page, root: Locator, selector: string): Promis
 	const role = await root.getAttribute("role");
 	const control = role === "menu" ? root.locator('[role^="menuitem"]').first() : root;
 	if (!await control.count() || !await control.isVisible()) return { traces: [], note: "No visible choice control was available." };
-	await control.focus();
+	if (!await focusOn(control)) return unfocused("the choice control or first menu item");
 	return {
 		traces: [
 			await record(page, selector, "ArrowDown", () => page.keyboard.press("ArrowDown"), "Focused the choice control or first menu item."),
@@ -381,9 +394,9 @@ async function dialogTraces(page: Page, root: Locator, selector: string): Promis
 	const controls = root.locator('button, a[href], input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"])');
 	if (!await controls.count()) return { traces: [], note: "Visible dialog had no focusable descendant to trace." };
 	const traces: Trace[] = [];
-	await controls.first().focus();
+	if (!await focusOn(controls.first())) return unfocused("the first dialog control");
 	traces.push(await record(page, selector, "Shift+Tab from first control", () => page.keyboard.press("Shift+Tab"), "Focused the first dialog control."));
-	await controls.last().focus();
+	if (!await focusOn(controls.last())) return { traces, note: "Focus did not move to the last dialog control, so Tab and Escape were not sent. No opener was inferred, so entry and return-focus behaviour remain unexercised.", unexercised: true };
 	traces.push(await record(page, selector, "Tab from last control", () => page.keyboard.press("Tab"), "Focused the last dialog control."));
 	traces.push(await record(page, selector, "Escape", () => page.keyboard.press("Escape")));
 	return { traces, note: "No opener was inferred, so entry and return-focus behaviour remain unexercised.", unexercised: true };
@@ -391,7 +404,7 @@ async function dialogTraces(page: Page, root: Locator, selector: string): Promis
 
 async function statefulTraces(page: Page, root: Locator, selector: string): Promise<PreparedTraces> {
 	if (await root.evaluate((element) => element.matches('[role="slider"]')) && await root.isVisible()) {
-		await root.focus();
+		if (!await focusOn(root)) return unfocused("the slider");
 		return {
 			traces: [
 				await record(page, selector, "ArrowRight", () => page.keyboard.press("ArrowRight"), "Focused the slider."),
@@ -400,7 +413,7 @@ async function statefulTraces(page: Page, root: Locator, selector: string): Prom
 		};
 	}
 	if (await root.evaluate((element) => element.matches('[aria-pressed], [role="switch"], [role="checkbox"]')) && await root.isVisible()) {
-		await root.focus();
+		if (!await focusOn(root)) return unfocused("the toggle");
 		return {
 			traces: [
 				await record(page, selector, "Space", () => page.keyboard.press("Space"), "Focused the toggle."),
@@ -410,7 +423,7 @@ async function statefulTraces(page: Page, root: Locator, selector: string): Prom
 	}
 	const sortControl = root.locator("button, [role=button]").first();
 	if (await sortControl.count() && await sortControl.isVisible()) {
-		await sortControl.focus();
+		if (!await focusOn(sortControl)) return unfocused("the sort control");
 		return { traces: [await record(page, selector, "Enter", () => page.keyboard.press("Enter"), "Focused the sort control.")] };
 	}
 	return { traces: [], note: "No generic reversible carousel or sort action was recognized." };
@@ -428,19 +441,16 @@ async function reorderTraces(page: Page, root: Locator, selector: string): Promi
 		const locate = (0, eval)(locateSource) as (item: Element | null) => string;
 		return locate(element.closest('ul, ol, [role="list"], [role="listbox"], [role="tree"], [role="grid"]') ?? element.parentElement ?? element);
 	}, UNIQUE_SELECTOR) || selector;
-	await handle.focus();
+	if (!await focusOn(handle)) return unfocused("the draggable item or its handle");
 	const traces = [
 		await record(page, scope, "Space (lift)", () => page.keyboard.press("Space"), "Focused the draggable item or its handle."),
 		await record(page, scope, "ArrowDown", () => page.keyboard.press("ArrowDown")),
 		await record(page, scope, "Space (drop)", () => page.keyboard.press("Space")),
 	];
-	await handle.focus();
+	const note = "Only the lift/arrow/drop and Alt+Arrow conventions were tried; another shortcut or a menu-driven \"Move to…\" alternative may exist. Route and deletion flows remain unexercised.";
+	if (!await focusOn(handle)) return { traces, note: `Focus did not return to the draggable item, so Alt+ArrowDown was not sent. ${note}`, unexercised: true };
 	traces.push(await record(page, scope, "Alt+ArrowDown", () => page.keyboard.press("Alt+ArrowDown"), "Refocused the item and tried the other common reorder shortcut."));
-	return {
-		traces,
-		note: "Only the lift/arrow/drop and Alt+Arrow conventions were tried; another shortcut or a menu-driven \"Move to…\" alternative may exist. Route and deletion flows remain unexercised.",
-		unexercised: true,
-	};
+	return { traces, note, unexercised: true };
 }
 
 async function flowTraces(page: Page, root: Locator, selector: string): Promise<PreparedTraces> {
@@ -466,8 +476,10 @@ async function flowTraces(page: Page, root: Locator, selector: string): Promise<
 		traces.push(await record(page, selector, "wait 1 second while tooltip remains hovered", () => page.waitForTimeout(750)));
 	}
 	traces.push(await record(page, selector, "focus", () => root.focus()));
+	const note = "Reorder, route, and deletion flows remain unexercised.";
+	if (!await root.evaluate((element) => element.contains(document.activeElement))) return { traces, note: `Focus did not move to the tooltip trigger, so Escape was not sent. ${note}`, unexercised: true };
 	traces.push(await record(page, selector, "Escape", () => page.keyboard.press("Escape")));
-	return { traces, note: "Reorder, route, and deletion flows remain unexercised.", unexercised: true };
+	return { traces, note, unexercised: true };
 }
 
 async function prepareTraces(page: Page, surface: SurfaceId, root: Locator, selector: string): Promise<PreparedTraces> {

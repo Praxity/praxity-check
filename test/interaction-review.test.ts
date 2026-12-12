@@ -163,3 +163,55 @@ test("interaction-review evidence records unprepared frames, shadow roots and un
 		await server.close();
 	}
 });
+
+const UNFOCUSABLE = `<!doctype html><html lang="en"><head><title>Unfocusable widgets</title></head><body>
+<h1>Unfocusable widgets</h1><p>These widgets cannot take keyboard focus in this state.</p>
+<div hidden><div role="tablist" id="hidden-tabs"><button role="tab" aria-selected="true">One</button><button role="tab">Two</button></div></div>
+<button id="mute" aria-pressed="false" disabled>Mute</button>
+<iframe title="Outer" srcdoc="<iframe title='Inner' srcdoc='<div role=&quot;tablist&quot;><button role=&quot;tab&quot;>A</button></div>'></iframe>"></iframe>
+<iframe title="Broken" sandbox src="https://"></iframe>
+<iframe title="Inline data" src="data:text/html,${"x".repeat(100_050)}"></iframe>
+</body></html>`;
+
+test("interaction-review sends no keys to a control that focus cannot reach and records the setup failure as a gap", async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "check-review-focus-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const source = join(dir, "source"), bundle = join(dir, "bundle");
+	await mkdir(source);
+	await writeFile(join(source, "index.html"), UNFOCUSABLE);
+	const server = await serve(source);
+	const browser = await chromium.launch();
+	try {
+		const context = await browser.newContext({ serviceWorkers: "block" });
+		await instrumentShadowRoots(context);
+		const discovery = await discover(source, server.origin);
+		const packet = await prepareInteractionReview(context, discovery.pages, [], "unfocusable");
+		const candidates = packet.evidence.candidates;
+		for (const selector of ["div#hidden-tabs", "button#mute"]) {
+			const candidate = candidates.find((item) => item.selector === selector);
+			assert.deepEqual(candidate?.traces, [], `${selector} recorded actions sent to another element`);
+			const gap = packet.evidence.gaps.find((item) => item.kind === "interaction" && item.selector === selector);
+			assert.match(gap?.reason ?? "", /^Focus did not move to the (selected or first tab|toggle), so no key was sent\.$/, selector);
+		}
+		assert.match(packet.evidence.gaps.find((gap) => gap.kind === "same-origin-frame")?.reason ?? "", /^1 of 2 same-origin frames/);
+		const frames = packet.evidence.gaps.find((gap) => gap.kind === "unavailable-frame")?.reason ?? "";
+		assert.match(frames, /provider "invalid", title "Broken", URL "invalid URL"/);
+		assert.match(frames, /provider "data", title "Inline data", URL "data:"/);
+		assert.ok(!frames.includes("xxxx"), "frame data was copied into the gap reason");
+
+		const contentSha256 = "d".repeat(64);
+		await writeHtmlReviewBundle(bundle, source, contentSha256, packet, false);
+		const reviewPath = join(bundle, "review.json");
+		const { manifest, evidence } = await readHtmlReviewBundle(reviewPath, contentSha256, discovery);
+		await writeFile(reviewPath, JSON.stringify({
+			schemaVersion: "html-review-2", contentSha256, evidenceSha256: manifest.evidenceSha256, tier: "inference", checks: ["accessibility"],
+			pagesReviewed: ["index.html"], candidatesReviewed: evidence.candidates.map((candidate) => candidate.id), reviewer: { model: "synthetic" }, findings: [],
+		} satisfies HtmlReview));
+		const report = createReport("unfocusable", false, discovery, [], [], false, { runtime: { name: "node", version: "test" }, browser: null, viewport: null, colorScheme: null }, []);
+		report.inferenceReviews = [await importHtmlReview(reviewPath, contentSha256, discovery)];
+		assert.equal(htmlFeedback(report).coverage.find((entry) => entry.method === "inference")?.status, "partial");
+	} finally {
+		await browser.close();
+		await server.close();
+	}
+});
