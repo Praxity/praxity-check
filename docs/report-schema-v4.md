@@ -124,7 +124,7 @@ selector for each control beyond the limit, taken from the same page snapshot as
 A limited check still ran, so it is not an `untested` evaluation and does not add
 to `counts.checksNotRun`. Its findings describe only the selected controls. Each
 entry also appears in `feedback.coverage` with `status: "partial"`. New reports
-always include `partialChecks`, empty when no check reached its limit. Older v4
+always include `partialChecks`, empty when no check skipped controls because of the limit. Older v4
 reports omit it; absence does not establish that every control was checked.
 
 ## Environment and rulesets
@@ -180,16 +180,17 @@ local assets reject the import. Hashes bind artifacts, not reviewer honesty or
 current runtime state. Review questions and suggestions remain distinct from
 model observations of defects, and none establishes conformance.
 
-Retained evidence from new bundles includes `gaps`: parts of a prepared page
-that preparation could not read, and retained components whose interactions it
-did not try, such as a closed dialog with no known opener. Each entry has `page`,
+New HTML bundles list unexamined frames, shadow roots and untested actions
+in `gaps`. For example, Check may record Escape in a dialog without testing
+how it opens or where focus returns. Each entry has `page`,
 `kind` and `reason`. `kind` is `same-origin-frame`, `open-shadow-root`,
 `unavailable-frame`, `closed-shadow-root` or `interaction`; an `interaction` entry
-also names the component's `surface` and `selector`. Frame and shadow-root entries
+also gives the component category (`surface`, such as `dialogs`) and `selector`. Frame and shadow-root entries
 are grouped by page and kind, so the number of entries is not a number of
-components. A gap records evidence that was not collected, not a defect. Bundles
-prepared before `gaps` existed still import. For them, retained components with no
-recorded interaction are treated as gaps.
+components. A gap marks missing evidence and makes coverage partial. Collection limits
+or unreviewed evidence can also make coverage partial. An `html-review-2`
+review still imports when its bundle predates `gaps`. Check then treats retained
+components with no recorded interaction as gaps.
 
 Version 2 adds `claim: "coverage"` for a `needs-context` question about missing
 evidence. It may have no action traces and cannot represent an observed defect

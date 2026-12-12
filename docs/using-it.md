@@ -189,9 +189,11 @@ With `--reviewer manual`, the command collects evidence locally without running
 automated checks or calling a model. It records only recognised candidates and
 reversible generic actions; the packet names missing components, unsafe or
 unknown triggers, and other unexercised rules. Its run summary also lists
-embedded frames and shadow roots it could not read, and components whose
-interactions it did not try. A bundle's `evidence.json` keeps the same list as
-`gaps`, and an imported review with gaps reports partial coverage. Review the
+frames and shadow roots left out of the review and actions left untested,
+even when other actions were recorded for the same component. Add `--output`
+followed by a new directory name to save an HTML bundle. Its `evidence.json`
+lists these omissions under `gaps`. An imported review with gaps reports
+partial coverage. Review the
 Markdown before sending it anywhere because it contains course text and markup.
 
 Append the packet to the prompt and run the LLM reviewer read-only from the
@@ -498,9 +500,9 @@ counting each affected page once even when several states were checked:
 Note: Tested hover and focus contrast on only some controls on 3 pages; the rest were not tested. Per-page and state details: report.json
 ```
 
-The JSON's `partialChecks` lists each check, page and state that reached the
-60-control limit, with the number of controls selected, the total, and a selector
-for each control that was not tested. If you did not save JSON, the summary tells
+When a check skips controls beyond the first 60, `partialChecks` in the JSON
+report gives the check, page, state, number selected, total and a selector for
+each control skipped because of that limit. If you did not save JSON, the summary tells
 you to add `--json <file>` for those details.
 
 When named checks do not run, the summary puts their count immediately after
