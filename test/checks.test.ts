@@ -144,6 +144,10 @@ const SCOPE_CLEAN = `<!doctype html><html lang="en"><head><title>Complete scope<
 <script>document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = "<span>No controls</span>";</script>
 </body></html>`;
 
+const CONTROLS = (count: number) => `<!doctype html><html lang="en"><head><meta name="color-scheme" content="light dark"><title>${count} controls</title></head><body>
+<h1>Controls</h1>${Array.from({ length: count }, (_, i) => `<button id="b${i}">Control ${i}</button>`).join("")}
+</body></html>`;
+
 const SCOPE_AXE = `<!doctype html><html lang="en"><head><title>Axe nested scope</title></head><body>
 <h1>Visible content</h1><iframe title="Embedded exercise" srcdoc="<button></button>"></iframe><div id="host"></div>
 <script>document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = "<button></button>";</script>
@@ -389,6 +393,8 @@ describe("automated checks fire on known defects", () => {
 		await writeFile(join(root, "local-resources.html"), LOCAL_RESOURCES);
 		await writeFile(join(root, "axe-incomplete-contrast.html"), AXE_INCOMPLETE_CONTRAST);
 		await writeFile(join(root, "tone.wav"), toneWav());
+		await writeFile(join(root, "controls-at-cap.html"), CONTROLS(60));
+		await writeFile(join(root, "controls-over-cap.html"), CONTROLS(62));
 		server = await serve(root);
 		browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
 	});
@@ -1093,5 +1099,30 @@ describe("automated checks fire on known defects", () => {
 		const flagged = result.findings.map((f) => f.selector ?? "").join(" ");
 		assert.ok(!flagged.includes("#opt"), `sibling-drawn ring was reported as missing: ${flagged}`);
 		assert.ok(flagged.includes("#dead"), `a control with no indicator anywhere was missed: ${flagged}`);
+	});
+
+	test("control-limited checks record the controls they skipped, only when the page exceeds the limit", async () => {
+		const checks = { focusIndicators, stateContrast, focusNotObscured };
+		for (const [name, check] of Object.entries(checks)) {
+			const atCap = await open("controls-at-cap.html");
+			const atCapResult = await check(atCap, "controls-at-cap.html");
+			await atCap.close();
+			assert.deepEqual(atCapResult.partial ?? [], [], `${name} reported skipped controls at the limit`);
+
+			const overCap = await open("controls-over-cap.html");
+			const overCapResult = await check(overCap, "controls-over-cap.html");
+			await overCap.close();
+			assert.equal(overCapResult.untested, undefined, `${name} partial coverage was reported as a check that did not run`);
+			assert.equal(overCapResult.findings.length, 0, `${name} reported skipped controls as defects`);
+			assert.deepEqual(overCapResult.partial?.map(({ reason, ...entry }) => entry), [{
+				check: name, page: "controls-over-cap.html", state: "initial", selected: 60, total: 62, skipped: ["button#b60", "button#b61"],
+			}]);
+			assert.match(overCapResult.partial?.[0]?.reason ?? "", /selects at most 60 controls per page and state\. The other 2 of 62 controls were not tested\. Results cover at most the selected controls\./);
+		}
+
+		const dark = await open("controls-over-cap.html");
+		const darkResult = await darkSchemeVisuals(dark, "controls-over-cap.html");
+		await dark.close();
+		assert.deepEqual(darkResult.partial?.map((entry) => [entry.check, entry.state, entry.skipped.length]).sort(), [["focusIndicators", "dark", 2], ["stateContrast", "dark", 2]]);
 	});
 });

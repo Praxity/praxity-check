@@ -188,8 +188,11 @@ node /absolute/path/to/praxity-check/src/cli.ts prepare-review ./dist --reviewer
 With `--reviewer manual`, the command collects evidence locally without running
 automated checks or calling a model. It records only recognised candidates and
 reversible generic actions; the packet names missing components, unsafe or
-unknown triggers, and other unexercised rules. Review the Markdown before
-sending it anywhere because it contains course text and markup.
+unknown triggers, and other unexercised rules. Its run summary also lists
+embedded frames and shadow roots it could not read, and components whose
+interactions it did not try. A bundle's `evidence.json` keeps the same list as
+`gaps`, and an imported review with gaps reports partial coverage. Review the
+Markdown before sending it anywhere because it contains course text and markup.
 
 Append the packet to the prompt and run the LLM reviewer read-only from the
 Praxity Check repo, not from the target. The reviewer needs the evidence, not source
@@ -495,8 +498,10 @@ counting each affected page once even when several states were checked:
 Note: Tested hover and focus contrast on only some controls on 3 pages; the rest were not tested. Per-page and state details: report.json
 ```
 
-The JSON keeps the tested-control counts for each page and state. If you did
-not save JSON, the summary tells you to add `--json <file>` for those details.
+The JSON's `partialChecks` lists each check, page and state that reached the
+60-control limit, with the number of controls selected, the total, and a selector
+for each control that was not tested. If you did not save JSON, the summary tells
+you to add `--json <file>` for those details.
 
 When named checks do not run, the summary puts their count immediately after
 the checked-page count, even when there are no findings:

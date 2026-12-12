@@ -116,6 +116,29 @@ test("not-run counts use structured evaluations and separate pages and skipped s
 		untested("textSpacing", "second.html"));
 });
 
+test("controls skipped at a check's limit are partial coverage, separate from checks not run", () => {
+	const page = { file: "page.html", url: "http://127.0.0.1/page.html" };
+	const partial = {
+		check: "focusNotObscured", page: "page.html", state: "lesson-open", selected: 60, total: 62,
+		skipped: ["button#b60", "button#b61"], reason: "This check selects at most 60 controls per page and state.",
+	};
+	const report = createReport("course", false, { pages: [page], stubs: [] }, [{
+		page, audited: true, triage: { ok: true }, findings: [], notes: [], partial: [partial],
+		untested: [{ type: "check", check: "reflow", page: "page.html", state: "initial", outcome: "untested", reason: "page closed" }],
+	}], [], false, ENVIRONMENT, []);
+	const json = JSON.parse(JSON.stringify(report));
+	assert.deepEqual(json.partialChecks, [partial]);
+	assert.deepEqual(json.counts.checksNotRun, { checks: 1, pages: 1 });
+	assert.ok(!json.evaluations.some((entry: { check?: string }) => entry.check === "focusNotObscured"));
+	const coverage = json.feedback.coverage.filter((entry: { rule: string }) => entry.rule === "focusNotObscured");
+	assert.deepEqual(coverage, [{
+		rule: "focusNotObscured", domains: ["accessibility"], method: "deterministic", purpose: "check", status: "partial",
+		location: { format: "html", page: "page.html", state: "lesson-open" }, reason: partial.reason, source: "/partialChecks/0",
+	}]);
+	assert.equal(json.feedback.coverage.find((entry: { rule: string }) => entry.rule === "reflow")?.outcome, "untested");
+	assert.deepEqual(createReport("course", false, { pages: [], stubs: [] }, [], [], false, ENVIRONMENT, []).partialChecks, []);
+});
+
 test("schema v4 baselines accept reports with and without not-run counts", () => {
 	const report = createReport("course", false, { pages: [], stubs: [] }, [], [], false, ENVIRONMENT, []);
 	assert.deepEqual(report.counts.checksNotRun, { checks: 0, pages: 0 });

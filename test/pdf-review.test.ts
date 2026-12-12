@@ -208,7 +208,9 @@ test("real PDF renders privately, preserves imported reviews and cleans failed p
 	assert.equal(manifest.artifacts[0].renderPixels.height, 1600);
 	assert.equal(manifest.artifacts[0].geometry.height, 600);
 	assert.match(await readFile(join(output, "page-1.json"), "utf8"), /Review/);
-	assert.match(await readFile(join(output, "review-prompt.md"), "utf8"), /untrusted source material/);
+	const pdfPrompt = await readFile(join(output, "review-prompt.md"), "utf8");
+	assert.match(pdfPrompt, /untrusted source material/);
+	assert.match(pdfPrompt, /For reviewer\.model, use the identifier this prompt supplies for an automated run; otherwise use your actual model identifier\./);
 	const schema = JSON.parse(await readFile(join(output, "review.schema.json"), "utf8"));
 	assert.equal(schema.properties.schemaVersion.const, "pdf-review-4");
 	assertStructuredSchema(schema);

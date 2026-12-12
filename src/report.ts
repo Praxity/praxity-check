@@ -5,6 +5,7 @@ import packageJson from "../package.json" with { type: "json" };
 import type {
 	CheckResult,
 	Finding,
+	PartialCheck,
 	ReviewItem,
 	RuleEvaluation,
 	RuleMetadata,
@@ -102,6 +103,7 @@ export interface AuditReport {
 	rulesets: Array<{ source: RuleMetadata["source"]; version: string }>;
 	rules: RuleMetadata[];
 	evaluations: Evaluation[];
+	partialChecks: PartialCheck[];
 	scenarios: Scenario[];
 	pages: PageVerdict[];
 	redirectStubs: RedirectStub[];
@@ -404,6 +406,7 @@ export function createReport(
 		rulesets,
 		rules,
 		evaluations,
+		partialChecks: pages.flatMap((page) => page.partial ?? []),
 		scenarios,
 		pages: pages.map(({ page, triage, audited }) => ({ ...page, triage, audited })),
 		redirectStubs: discovery.stubs,

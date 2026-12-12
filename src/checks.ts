@@ -66,6 +66,16 @@ export interface UntestedEvaluation {
 	reason: string;
 }
 
+export interface PartialCheck {
+	check: string;
+	page: string;
+	state: string;
+	selected: number;
+	total: number;
+	skipped: string[];
+	reason: string;
+}
+
 export interface CheckResult {
 	findings: Finding[];
 	needsReview?: ReviewItem[];
@@ -73,6 +83,7 @@ export interface CheckResult {
 	evaluations?: RuleEvaluation[];
 	rules?: RuleMetadata[];
 	untested?: UntestedEvaluation[];
+	partial?: PartialCheck[];
 }
 
 export interface Triage {
@@ -232,8 +243,21 @@ export async function instrumentShadowRoots(context: BrowserContext): Promise<vo
 	}, CLOSED_SHADOW_ROOTS);
 }
 
-export async function scopeCoverage(page: Page, pageId: string): Promise<CheckResult> {
-	const scope = await page.evaluate(([controls, closedRootKey]) => {
+export interface PageScope {
+	sameOriginFrames: number;
+	framesWithControls: number;
+	unavailableFrames: Array<{ provider: string; title: string; url: string }>;
+	openShadowRoots: number;
+	shadowsWithControls: number;
+	closedShadowRoots: number;
+}
+
+export function describeUnavailableFrames(frames: PageScope["unavailableFrames"]): string {
+	return `${frames.length} frames were unavailable to the page, including cross-origin frames: ${frames.map((frame) => `provider ${JSON.stringify(frame.provider)}, title ${JSON.stringify(frame.title)}, URL ${JSON.stringify(frame.url)}`).join("; ")}`;
+}
+
+export async function pageScope(page: Page, controls: string): Promise<PageScope> {
+	return page.evaluate(([controls, closedRootKey]) => {
 		let sameOriginFrames = 0;
 		let framesWithControls = 0;
 		const unavailableFrames: Array<{ provider: string; title: string; url: string }> = [];
@@ -275,8 +299,11 @@ export async function scopeCoverage(page: Page, pageId: string): Promise<CheckRe
 		};
 		visit(document);
 		return { sameOriginFrames, framesWithControls, unavailableFrames, openShadowRoots, shadowsWithControls, closedShadowRoots };
-	}, [SCOPE_CONTROLS, CLOSED_SHADOW_ROOTS] as const);
+	}, [controls, CLOSED_SHADOW_ROOTS] as const);
+}
 
+export async function scopeCoverage(page: Page, pageId: string): Promise<CheckResult> {
+	const scope = await pageScope(page, SCOPE_CONTROLS);
 	const untested: UntestedEvaluation[] = [];
 	if (scope.framesWithControls > 0) untested.push({
 		type: "check",
@@ -300,7 +327,7 @@ export async function scopeCoverage(page: Page, pageId: string): Promise<CheckRe
 		page: pageId,
 		state: "initial",
 		outcome: "untested",
-		reason: `${scope.unavailableFrames.length} frames were unavailable to the page, including cross-origin frames: ${scope.unavailableFrames.map((frame) => `provider ${JSON.stringify(frame.provider)}, title ${JSON.stringify(frame.title)}, URL ${JSON.stringify(frame.url)}`).join("; ")}`,
+		reason: describeUnavailableFrames(scope.unavailableFrames),
 	});
 	if (scope.closedShadowRoots > 0) untested.push({
 		type: "check",
@@ -1145,6 +1172,24 @@ async function markFocusables(page: Page): Promise<number> {
 	);
 }
 
+async function markLimitedControls(page: Page, check: string, pageId: string): Promise<{ total: number; partial: PartialCheck[] }> {
+	const { total, skipped } = await page.evaluate(([selector, mark, limit, locateSource]) => {
+		const locate = (0, eval)(locateSource) as (el: Element) => string;
+		const all = Array.from(document.querySelectorAll<HTMLElement>(selector));
+		all.forEach((el, i) => {
+			el.dataset[mark] = String(i);
+		});
+		return { total: all.length, skipped: all.slice(limit).map(locate) };
+	}, [FOCUSABLE, MARK, MAX_FOCUS_CHECKS, UNIQUE_SELECTOR] as const);
+	return {
+		total,
+		partial: skipped.length ? [{
+			check, page: pageId, state: "initial", selected: MAX_FOCUS_CHECKS, total, skipped,
+			reason: `This check selects at most ${MAX_FOCUS_CHECKS} controls per page and state. The other ${skipped.length} of ${total} controls were not tested. Results cover at most the selected controls.`,
+		}] : [],
+	};
+}
+
 export async function keyboardWalk(page: Page, pageId: string): Promise<CheckResult> {
 	const findings: Finding[] = [];
 	const notes: string[] = [];
@@ -1410,7 +1455,7 @@ export async function focusIndicators(page: Page, pageId: string): Promise<Check
 	const notes: string[] = [];
 	await page.addStyleTag({ content: NO_MOTION });
 
-	const total = await markFocusables(page);
+	const { total, partial } = await markLimitedControls(page, "focusIndicators", pageId);
 	const limit = Math.min(total, MAX_FOCUS_CHECKS);
 	if (total > limit) notes.push(`Tested focus indicators on ${limit} of ${total} controls on ${pageId}; the rest were not tested.`);
 
@@ -1524,11 +1569,11 @@ export async function focusIndicators(page: Page, pageId: string): Promise<Check
 	}
 
 	if (limit > 0 && results.length === 0) {
-		notes.push(
-			`the focus indicator test measured none of ${limit} controls on ${pageId}. Treat it as not run, not as passed.`,
-		);
+		const reason = `the focus indicator test measured none of ${limit} controls on ${pageId}`;
+		notes.push(`${reason}. Treat it as not run, not as passed.`);
+		return { findings, notes, untested: [{ type: "check", check: "focusIndicators", page: pageId, state: "initial", outcome: "untested", reason }] };
 	}
-	return { findings, notes };
+	return { findings, notes, partial };
 }
 
 interface StateContrastSnapshot {
@@ -1675,7 +1720,7 @@ async function stateContrastSnapshots(
 
 export async function stateContrast(page: Page, pageId: string): Promise<CheckResult> {
 	await page.addStyleTag({ content: NO_MOTION });
-	const total = await markFocusables(page);
+	const { total, partial } = await markLimitedControls(page, "stateContrast", pageId);
 	const limit = Math.min(total, MAX_FOCUS_CHECKS);
 	const notes = total > limit ? [`Tested hover and focus contrast on ${limit} of ${total} controls on ${pageId}; the rest were not tested.`] : [];
 	if (limit === 0) return { findings: [], notes };
@@ -1760,7 +1805,7 @@ export async function stateContrast(page: Page, pageId: string): Promise<CheckRe
 			});
 		}
 	}
-	return { findings, needsReview, notes };
+	return { findings, needsReview, notes, partial };
 }
 
 export async function nonTextContrast(page: Page, pageId: string): Promise<CheckResult> {
@@ -1984,7 +2029,7 @@ export async function nonTextContrast(page: Page, pageId: string): Promise<Check
 }
 
 export async function focusNotObscured(page: Page, pageId: string): Promise<CheckResult> {
-	const total = await markFocusables(page);
+	const { total, partial } = await markLimitedControls(page, "focusNotObscured", pageId);
 	const limit = Math.min(total, MAX_FOCUS_CHECKS);
 	const covered = await page.evaluate(
 		([attr, count, locate]) => {
@@ -2049,6 +2094,7 @@ export async function focusNotObscured(page: Page, pageId: string): Promise<Chec
 			rule: "focus-not-obscured",
 		})),
 		notes: total > limit ? [`Tested whether focus stays visible on ${limit} of ${total} controls on ${pageId}; the rest were not tested.`] : [],
+		partial,
 	};
 }
 
@@ -2465,6 +2511,7 @@ export async function darkSchemeVisuals(page: Page, pageId: string): Promise<Che
 	const evaluations: RuleEvaluation[] = [];
 	const rules: RuleMetadata[] = [];
 	const untested: UntestedEvaluation[] = [];
+	const partial: PartialCheck[] = [];
 	try {
 		await page.emulateMedia({ colorScheme: "dark" });
 		await page.waitForTimeout(150);
@@ -2490,6 +2537,7 @@ export async function darkSchemeVisuals(page: Page, pageId: string): Promise<Che
 					...evaluation,
 					state: "dark",
 				})));
+				partial.push(...(result.partial ?? []).map((entry) => ({ ...entry, state: "dark" })));
 				notes.push(...result.notes.map((note) => `dark colour scheme: ${note}`));
 			} catch (error) {
 				const reason = error instanceof Error ? error.message : String(error);
@@ -2509,5 +2557,5 @@ export async function darkSchemeVisuals(page: Page, pageId: string): Promise<Che
 	} finally {
 		if (!page.isClosed()) await page.emulateMedia({ colorScheme: "light" });
 	}
-	return { findings, needsReview, notes, evaluations, rules, untested };
+	return { findings, needsReview, notes, evaluations, rules, untested, partial };
 }

@@ -1,6 +1,6 @@
 import type { BrowserContext, Locator, Page } from "playwright";
 
-import { settle, triage, UNIQUE_SELECTOR } from "./checks.ts";
+import { describeUnavailableFrames, pageScope, settle, triage, UNIQUE_SELECTOR } from "./checks.ts";
 import type { DiscoveredPage } from "./discover.ts";
 import { PROJECT_URL, TOOL_NAME, type BlockedRequest } from "./report.ts";
 
@@ -66,6 +66,22 @@ const SURFACES = [
 type SurfaceId = (typeof SURFACES)[number]["id"];
 
 export const SURFACE_IDS: readonly SurfaceId[] = SURFACES.map((surface) => surface.id);
+
+export const GAP_KINDS = ["same-origin-frame", "open-shadow-root", "unavailable-frame", "closed-shadow-root", "interaction"] as const;
+
+export interface EvidenceGap {
+	page: string;
+	kind: (typeof GAP_KINDS)[number];
+	reason: string;
+	surface?: SurfaceId;
+	selector?: string;
+}
+
+interface PreparedTraces {
+	traces: Trace[];
+	note?: string;
+	unexercised?: boolean;
+}
 
 interface DomSlice {
 	html: string;
@@ -268,7 +284,7 @@ async function record(page: Page, rootSelector: string, action: string, run: () 
 	return { setup, action, before, after: await dynamicState(page, rootSelector) };
 }
 
-async function tabTraces(page: Page, root: Locator, selector: string): Promise<{ traces: Trace[]; note?: string }> {
+async function tabTraces(page: Page, root: Locator, selector: string): Promise<PreparedTraces> {
 	const tabs = root.locator('[role="tab"]');
 	if (await tabs.count() < 2) return { traces: [], note: "Fewer than two tabs; no axis trace was safe to prepare." };
 	const selected = root.locator('[role="tab"][aria-selected="true"]').first();
@@ -287,10 +303,11 @@ async function tabTraces(page: Page, root: Locator, selector: string): Promise<{
 	return { traces };
 }
 
-async function disclosureTraces(page: Page, root: Locator, selector: string): Promise<{ traces: Trace[]; note?: string }> {
+async function disclosureTraces(page: Page, root: Locator, selector: string): Promise<PreparedTraces> {
 	const control = (await root.evaluate((element) => element.matches("details"))) ? root.locator("summary").first() : root;
 	if (!await control.count() || !await control.isVisible()) return { traces: [], note: "No visible disclosure control was available." };
 	const traces: Trace[] = [];
+	let unexercised = false;
 	let note = "Nearby DOM context does not establish a panel relationship. Unchanged aria-expanded alone does not prove failed activation. Assess the requested result using the control name, retained content and before/after visibility. An unverified association does not erase an observed task failure when those identify the result; keep the source cause uncertain. Snapshots record state 250 ms after each action; later outcomes are not recorded. Enter and Space are tried independently; page reload resets DOM state between keys, but persisted application state may survive.";
 	try {
 		for (const key of ["Enter", "Space"]) {
@@ -313,6 +330,7 @@ async function disclosureTraces(page: Page, root: Locator, selector: string): Pr
 					traces.push(await record(page, selector, `${key} (restore)`, () => page.keyboard.press(key), "Escape did not close the dialog; refocused its trigger."));
 				}
 				note += " Containment and background interaction need a dedicated dialog trace.";
+				unexercised = true;
 				continue;
 			}
 			if (await root.evaluate((element) => element instanceof HTMLDetailsElement ? element.open : element.getAttribute("aria-expanded") === "true") &&
@@ -322,11 +340,12 @@ async function disclosureTraces(page: Page, root: Locator, selector: string): Pr
 		}
 	} catch (error) {
 		note += ` Further disclosure actions could not be prepared: ${error instanceof Error ? error.message : String(error)}`;
+		unexercised = true;
 	}
-	return { traces, note };
+	return { traces, note, ...(unexercised ? { unexercised } : {}) };
 }
 
-async function formTraces(page: Page, root: Locator, selector: string): Promise<{ traces: Trace[]; note?: string }> {
+async function formTraces(page: Page, root: Locator, selector: string): Promise<PreparedTraces> {
 	const radios = root.locator('input[type="radio"], [role="radio"]');
 	if (await radios.count() < 2) return { traces: [], note: "No multi-option radio group was available; validation was not triggered automatically." };
 	const checked = root.locator('input[type="radio"]:checked, [role="radio"][aria-checked="true"]').first();
@@ -340,7 +359,7 @@ async function formTraces(page: Page, root: Locator, selector: string): Promise<
 	};
 }
 
-async function choiceTraces(page: Page, root: Locator, selector: string): Promise<{ traces: Trace[]; note?: string }> {
+async function choiceTraces(page: Page, root: Locator, selector: string): Promise<PreparedTraces> {
 	if (await root.evaluate((element) => element instanceof HTMLSelectElement)) {
 		return { traces: [], note: "Native select popup and keyboard state are not observable reliably in headless Chromium; verify in a real browser if questioned." };
 	}
@@ -357,7 +376,7 @@ async function choiceTraces(page: Page, root: Locator, selector: string): Promis
 	};
 }
 
-async function dialogTraces(page: Page, root: Locator, selector: string): Promise<{ traces: Trace[]; note?: string }> {
+async function dialogTraces(page: Page, root: Locator, selector: string): Promise<PreparedTraces> {
 	if (!await root.isVisible()) return { traces: [], note: "Dialog was not visible and no trigger was inferred; open/close behaviour remains unexercised." };
 	const controls = root.locator('button, a[href], input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"])');
 	if (!await controls.count()) return { traces: [], note: "Visible dialog had no focusable descendant to trace." };
@@ -367,10 +386,10 @@ async function dialogTraces(page: Page, root: Locator, selector: string): Promis
 	await controls.last().focus();
 	traces.push(await record(page, selector, "Tab from last control", () => page.keyboard.press("Tab"), "Focused the last dialog control."));
 	traces.push(await record(page, selector, "Escape", () => page.keyboard.press("Escape")));
-	return { traces, note: "No opener was inferred, so entry and return-focus behaviour remain unexercised." };
+	return { traces, note: "No opener was inferred, so entry and return-focus behaviour remain unexercised.", unexercised: true };
 }
 
-async function statefulTraces(page: Page, root: Locator, selector: string): Promise<{ traces: Trace[]; note?: string }> {
+async function statefulTraces(page: Page, root: Locator, selector: string): Promise<PreparedTraces> {
 	if (await root.evaluate((element) => element.matches('[role="slider"]')) && await root.isVisible()) {
 		await root.focus();
 		return {
@@ -397,7 +416,7 @@ async function statefulTraces(page: Page, root: Locator, selector: string): Prom
 	return { traces: [], note: "No generic reversible carousel or sort action was recognized." };
 }
 
-async function reorderTraces(page: Page, root: Locator, selector: string): Promise<{ traces: Trace[]; note?: string }> {
+async function reorderTraces(page: Page, root: Locator, selector: string): Promise<PreparedTraces> {
 	const handle = await root.evaluate((element) =>
 		element.matches('a[href], button, input:not([type=hidden]), select, textarea, summary, [tabindex]:not([tabindex="-1"])'))
 		? root
@@ -420,10 +439,11 @@ async function reorderTraces(page: Page, root: Locator, selector: string): Promi
 	return {
 		traces,
 		note: "Only the lift/arrow/drop and Alt+Arrow conventions were tried; another shortcut or a menu-driven \"Move to…\" alternative may exist. Route and deletion flows remain unexercised.",
+		unexercised: true,
 	};
 }
 
-async function flowTraces(page: Page, root: Locator, selector: string): Promise<{ traces: Trace[]; note?: string }> {
+async function flowTraces(page: Page, root: Locator, selector: string): Promise<PreparedTraces> {
 	if (await root.evaluate((element) => element.matches('[draggable="true"], [aria-grabbed]')) && await root.isVisible()) {
 		return await reorderTraces(page, root, selector);
 	}
@@ -447,10 +467,10 @@ async function flowTraces(page: Page, root: Locator, selector: string): Promise<
 	}
 	traces.push(await record(page, selector, "focus", () => root.focus()));
 	traces.push(await record(page, selector, "Escape", () => page.keyboard.press("Escape")));
-	return { traces, note: "Reorder, route, and deletion flows remain unexercised." };
+	return { traces, note: "Reorder, route, and deletion flows remain unexercised.", unexercised: true };
 }
 
-async function prepareTraces(page: Page, surface: SurfaceId, root: Locator, selector: string): Promise<{ traces: Trace[]; note?: string }> {
+async function prepareTraces(page: Page, surface: SurfaceId, root: Locator, selector: string): Promise<PreparedTraces> {
 	try {
 		switch (surface) {
 			case "tabs": return await tabTraces(page, root, selector);
@@ -482,6 +502,7 @@ function renderPacket(
 	},
 	omitted: number,
 	perSurfaceCaps: string[],
+	gaps: EvidenceGap[],
 ): string {
 	const lines = [
 		"# Interaction review evidence",
@@ -511,6 +532,16 @@ function renderPacket(
 		for (const cap of perSurfaceCaps) lines.push(`  - ${cap}`);
 	}
 	for (const page of pages.filter((item) => !item.audited)) lines.push(`- Not prepared: \`${page.file}\` — ${page.reason ?? "unknown reason"}`);
+	const scopeGaps = gaps.filter((gap) => gap.kind !== "interaction");
+	if (scopeGaps.length > 0) {
+		lines.push("- Embedded frames and shadow roots not prepared, grouped by page and kind:");
+		for (const gap of scopeGaps) lines.push(`  - \`${gap.page}\`: ${gap.reason}`);
+	}
+	const interactionGaps = gaps.filter((gap) => gap.kind === "interaction");
+	if (interactionGaps.length > 0) {
+		lines.push(`- Components with interactions not tested: ${interactionGaps.length}. Each component's interaction note says what was not tested.`);
+		for (const gap of interactionGaps) lines.push(`  - \`${gap.page}\` — \`${gap.selector}\` (${SURFACES.find((surface) => surface.id === gap.surface)?.name})`);
+	}
 	for (const page of pages.filter((item) => item.note)) lines.push(`- Note for \`${page.file}\`: ${page.note}`);
 
 	lines.push("", `## ${SURFACES.reduce((total, surface) => total + surface.rules.split(";").length, 0)}-rule checklist`, "");
@@ -586,6 +617,7 @@ export async function prepareInteractionReview(
 	const bySignature = new Map<string, CandidateEvidence>();
 	let omitted = 0;
 	const perSurfaceCaps: string[] = [];
+	const gaps: EvidenceGap[] = [];
 	const browser = context.browser();
 	const engineName = browser?.browserType().name() ?? "unknown";
 	let environment = {
@@ -626,6 +658,13 @@ export async function prepareInteractionReview(
 					})),
 				};
 			}
+
+			const scope = await pageScope(page, SURFACES.map((surface) => surface.selector).join(", "));
+			const file = discoveredPage.file;
+			if (scope.framesWithControls > 0) gaps.push({ page: file, kind: "same-origin-frame", reason: `${scope.framesWithControls} of ${scope.sameOriginFrames} same-origin frames contain possible components that were not prepared, because preparation reads only the top-level page.` });
+			if (scope.shadowsWithControls > 0) gaps.push({ page: file, kind: "open-shadow-root", reason: `${scope.shadowsWithControls} of ${scope.openShadowRoots} open shadow roots contain possible components that were not prepared, because preparation does not read inside shadow roots.` });
+			if (scope.unavailableFrames.length > 0) gaps.push({ page: file, kind: "unavailable-frame", reason: `${describeUnavailableFrames(scope.unavailableFrames)}. Their contents were not prepared.` });
+			if (scope.closedShadowRoots > 0) gaps.push({ page: file, kind: "closed-shadow-root", reason: `${scope.closedShadowRoots} closed shadow roots could not be inspected, so their contents were not prepared.` });
 
 			for (const surface of SURFACES) {
 				const candidateCount = await page.evaluate(({ query, surfaceId }) => {
@@ -681,6 +720,9 @@ export async function prepareInteractionReview(
 					};
 					bySignature.set(signature, item);
 					evidence.push(item);
+					if (!prepared.traces.length || prepared.unexercised) {
+						gaps.push({ page: discoveredPage.file, kind: "interaction", surface: surface.id, selector, reason: prepared.note ?? "No interaction was prepared for this component." });
+					}
 				}
 			}
 		} finally {
@@ -698,8 +740,9 @@ export async function prepareInteractionReview(
 			environment,
 			omitted,
 			perSurfaceCaps,
+			gaps,
 		),
 		auditedPages,
-		evidence: { pages: pageResults, candidates: evidence, environment, omitted, perSurfaceCaps },
+		evidence: { pages: pageResults, candidates: evidence, environment, omitted, perSurfaceCaps, gaps },
 	};
 }
