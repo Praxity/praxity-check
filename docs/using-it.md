@@ -182,10 +182,10 @@ as the automated checks and writes bounded rendered DOM, accessibility
 snapshots, and generic before/action/after traces:
 
 ```bash
-node /absolute/path/to/praxity-check/src/cli.ts prepare-review ./dist --reviewer manual > review-evidence.md
+node /absolute/path/to/praxity-check/src/cli.ts prepare-review ./dist --reviewer manual --classifier none > review-evidence.md
 ```
 
-With `--reviewer manual`, the command collects evidence locally without running
+With `--reviewer manual --classifier none`, the command collects evidence locally without running
 automated checks or calling a model. It records only recognised candidates and
 reversible generic actions; the packet names missing components, unsafe or
 unknown triggers, and other unexercised rules. Its run summary also lists
@@ -358,7 +358,7 @@ choose a private path outside your projects and restrict access through file
 permissions to your account.
 
 Running `--tier inference` with `--classifier jev` and no `--reviewer manual`
-sends course content to **both** TypeSafe's Jev API (eligible retained HTML or
+can send course content to **both** TypeSafe's Jev API (eligible retained HTML or
 extracted PDF text, no images) and Codex's external model service (prompt,
 selected PDF overview images if PDF, and bundle files it reads). The command
 below includes `--reviewer manual` so it calls TypeSafe's Jev API only and skips

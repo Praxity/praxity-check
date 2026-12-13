@@ -179,7 +179,7 @@ PDF and HTML default to accessibility checks. Use `--checks accessibility,design
 for both PDF domains. Preserve the same `--checks` domains when preparing and
 importing a PDF review. Review preparation uses `--focus visual|usability`.
 Imports accept only `pdf-review-4` and `html-review-2`. PDF reviews declare domains and bind the prepared bundle; imports reject findings
-outside those domains. See the [PDF report guide](docs/pdf-report-v1.md#optional-inference-review).
+outside those domains. See the [PDF report guide](docs/pdf-report-v1.md#review-bundles-and-design-evidence).
 
 ## Check a PDF
 
