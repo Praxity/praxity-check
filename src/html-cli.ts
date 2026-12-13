@@ -21,8 +21,8 @@ const USAGE = `Usage:
   praxity-check doctor [pdf|html] [--json]
   praxity-check setup [--yes] [pdf|html|browser|java|verapdf] [--from <folder>] [--list]
   praxity-check compare-pdf <before.json> <after.json> [--json]
-  praxity-check prepare-review <folder|zip> [--allow-network] [--output <new-directory>]
-  praxity-check prepare-review <pdf> --tier inference [--checks accessibility|design|accessibility,design] [--focus visual|usability] [--output <new-directory>] [--pages 1,3] [--audience <text>] [--use <text>]
+  praxity-check prepare-review <folder|zip> [--allow-network] [--reviewer manual|codex] [--classifier none|jev] [--output <new-directory>]
+  praxity-check prepare-review <pdf> [--checks accessibility|design|accessibility,design] [--focus visual|usability] [--reviewer manual|codex] [--classifier none|jev] [--output <new-directory>] [--pages 1,3] [--audience <text>] [--use <text>]
   praxity-check screen-reader <folder|zip> --page <html> --control <name> --expected <phrase> --take-screen-control --allow-network
 
 Options:
@@ -51,10 +51,10 @@ PDF options:
   --review-bundle <manifest.json>  The bundle manifest for a --review; newer PDF reviews need it
   --design-evidence                Add measured design facts and close-up crops
   --min-text-size-pt <number>      Smallest allowed text size; needs --design-evidence
-  --min-image-ppi <number>         Flag images below this resolution
-  --max-sparse-words <number>      Flag pages with this many words or fewer
-  --paper-size A4|Letter           Flag pages of a different size, in either orientation
-  --pdfua ua1|ua2|off              PDF/UA profile to validate (default ua1; needs veraPDF)
+  --min-image-ppi <number>         Flag raster images below this pixels-per-inch (PPI) threshold (automated runs with --checks design or accessibility,design)
+  --max-sparse-words <number>      Flag pages with 1 to this many words and no raster images (automated runs with --checks design or accessibility,design)
+  --paper-size A4|Letter           Flag pages of a different size, in either orientation (automated runs with --checks design or accessibility,design)
+  --pdfua ua1|ua2|off              PDF/UA profile for automated accessibility checks (default ua1, needs veraPDF)
   --verapdf <path>                 Path to the veraPDF program
 
 screen-reader options:
@@ -65,8 +65,9 @@ screen-reader options:
 
 check --tier inference needs --review and runs no automated checks.
 check --review without --tier runs automated checks and imports the review.
-prepare-review prints Markdown evidence for HTML. Add --output to also save a review bundle.
+prepare-review for HTML prints Markdown. Add --output <new-directory> to save a bundle (required for saved bundles, Codex, or Jev).
 prepare-review for a PDF saves a bundle of page images, facts and review instructions.
+prepare-review can send course content to external services. Explicit --tier inference selects external Codex by default unless you pass --reviewer manual. Omitting --tier does not block external calls if you pass --reviewer codex or --classifier jev. Pass --reviewer manual --classifier none so Check makes no service calls. Any hosted AI app you later share the bundle with can still receive those files.
 screen-reader runs VoiceOver actions on macOS, and never runs during check or prepare-review.
 A VoiceOver action prints Markdown evidence.`;
 

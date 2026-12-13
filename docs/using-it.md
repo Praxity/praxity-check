@@ -262,12 +262,19 @@ inspected that evidence or reached the right conclusion.
 
 ### Choose a classifier and reviewer
 
-`prepare-review --tier inference` launches the installed Codex CLI by default.
-Sign in with your subscription first. Luna reviews the evidence automatically.
-Use `--reviewer manual` to prepare files for your preferred AI app instead.
-`prepare-review <dist>` stays local and manual when neither `--tier` nor
-`--reviewer` is supplied. Select `--tier inference` or `--reviewer codex`
-to send the evidence to your Codex account.
+`prepare-review` can send course content to external services. Explicit
+`--tier inference` selects external Codex by default (`gpt-5.6-luna`) unless you
+pass `--reviewer manual`. Omitting `--tier` does not block external calls if you
+pass `--reviewer codex` or `--classifier jev`. Codex receives the prompt, selected
+PDF overview images for PDFs, and read access to bundle files. Optional
+`--classifier jev` runs independently even with `--reviewer manual`, sending
+eligible retained HTML or extracted PDF page text (no image attachments; skips
+empty inputs, truncated inputs, and PDF pages over 10,000 characters) to
+TypeSafe's Jev API. Pass `--reviewer manual --classifier none` so Check makes no
+service calls. Any hosted AI app you later share the bundle with can still
+receive those files.
+
+Use `--reviewer manual` to prepare files for your preferred AI app instead of Codex.
 The reviewer judges the evidence; you decide which proposed changes to accept.
 
 | Option | Default | What it does |
@@ -278,6 +285,9 @@ The reviewer judges the evidence; you decide which proposed changes to accept.
 
 For HTML, automatic review and optional Jev classification require `--output`. Use a new directory
 outside the checked folder. PDF preparation can create its own temporary bundle.
+
+The command below uses `--tier inference` without `--reviewer manual`, so it
+sends course content to Codex's external model service:
 
 ```bash
 node /absolute/path/to/praxity-check/src/cli.ts prepare-review ./dist \
@@ -294,10 +304,6 @@ with `2` and keeps the bundle for inspection. It saves `review.json` only after
 validation succeeds.
 
 To use Jev, set `JEV_API_KEY` in your environment and add `--classifier jev`.
-This sends retained HTML component slices or extracted PDF page text to the
-Jev API, even if the reviewer is manual. PDF text is capped at 10,000 characters
-per page. Jev receives no page images; the Codex reviewer receives the selected
-PDF images.
 The classifier uses the pinned `jev-1.13.0` model; `--model` changes only the
 Codex reviewer.
 
@@ -350,13 +356,21 @@ account; they do not hide it from tools running under that account. On Windows,
 choose a private path outside your projects and restrict access through file
 permissions to your account.
 
+Running `--tier inference` with `--classifier jev` and no `--reviewer manual`
+sends course content to **both** TypeSafe's Jev API (eligible retained HTML or
+extracted PDF text, no images) and Codex's external model service (prompt,
+selected PDF overview images if PDF, and bundle files it reads). The command
+below includes `--reviewer manual` so it calls TypeSafe's Jev API only and skips
+Codex. Omit `--reviewer manual` (or pass `--reviewer codex`) only if you also
+want Codex to review the bundle.
+
 Check does **not** load `.env` automatically. Pass Node's `--env-file` flag
 **before** the script path. From any folder, on macOS/Linux:
 
 ```bash
 node --env-file="$HOME/.config/praxity-check/.env" \
   /absolute/path/to/praxity-check/src/cli.ts prepare-review /absolute/path/to/site/dist \
-  --tier inference --output /absolute/path/to/new-review --classifier jev
+  --reviewer manual --classifier jev --output /absolute/path/to/new-review
 ```
 
 Replace the script, target and output paths. The output directory must be new

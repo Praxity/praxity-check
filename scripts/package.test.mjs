@@ -25,6 +25,14 @@ test("operator instructions explain setup for optional components", async () => 
 	assert.match(text, /setup html/);
 });
 
+test("skill warns about external review services before service-free prepare-review examples", async () => {
+	const text = await readFile(join(repository, "skill/SKILL.md"), "utf8");
+	const examples = [...text.matchAll(/^praxity check prepare-review .*$/gm)];
+	assert.ok(examples.length >= 2);
+	for (const [example] of examples) assert.match(example, /--reviewer manual --classifier none --output /);
+	assert.ok(text.indexOf("`prepare-review` can send course content to external services.") < examples[0].index);
+});
+
 test("skill gives the Rubato command and checks exports, not course source", async () => {
 	const text = await readFile(join(repository, "skill/SKILL.md"), "utf8");
 	assert.match(text, /`praxity check check "<input>"`/);
