@@ -182,7 +182,7 @@ as the automated checks and writes bounded rendered DOM, accessibility
 snapshots, and generic before/action/after traces:
 
 ```bash
-node /absolute/path/to/praxity-check/src/cli.ts prepare-review ./dist --reviewer manual --classifier none > review-evidence.md
+node "/absolute/path/to/praxity-check/src/cli.ts" prepare-review ./dist --reviewer manual --classifier none > review-evidence.md
 ```
 
 With `--reviewer manual --classifier none`, the command collects evidence locally without running
@@ -232,28 +232,28 @@ gate CI.
 
 ### Import a review into a report
 
-Create a new bundle directory outside the checked folder:
+Choose an unused directory name outside the checked folder. Check creates the directory.
 
 ```bash
-node /absolute/path/to/praxity-check/src/cli.ts prepare-review ./dist \
+node "/absolute/path/to/praxity-check/src/cli.ts" prepare-review ./dist \
   --output "$HOME/html-review" --reviewer manual --classifier none
 ```
 
-Give your reviewer the bundle's `review-prompt.md`, `review.schema.json` and
-retained evidence. This prompt requests JSON; the Markdown prompt above requests
+Give your reviewer the bundle's `review-prompt.md`, `review.schema.json`,
+`manifest.json` and `evidence.json`. This prompt requests JSON; the Markdown prompt above requests
 a written review. Save the JSON response as `review.json` beside `manifest.json`
 and `evidence.json`, then import it:
 
 ```bash
-node /absolute/path/to/praxity-check/src/cli.ts check ./dist \
+node "/absolute/path/to/praxity-check/src/cli.ts" check ./dist \
   --tier inference --checks accessibility \
-  --review "$HOME/html-review/review.json" --json report.json
+  --review "$HOME/html-review/review.json" --json "$HOME/html-import.json"
 ```
 
 The import verifies the local files and retained evidence. It does not run a
 browser or repeat the automated checks. To run automated checks and import together, omit `--tier`
-and keep `--review` plus your original `--checks`, `--min-confidence`, and
-`--scenarios` options. Only automated findings affect the failure
+and keep `--review` plus the `--checks`, `--min-confidence`, and
+`--scenarios` options from your earlier automated HTML check. Only automated findings affect the failure
 exit code; model observations remain separate.
 
 After changing any HTML or local asset, prepare and review a new bundle.
@@ -291,7 +291,7 @@ The command below uses `--tier inference` without `--reviewer manual`, so it
 sends course content to Codex's external model service:
 
 ```bash
-node /absolute/path/to/praxity-check/src/cli.ts prepare-review ./dist \
+node "/absolute/path/to/praxity-check/src/cli.ts" prepare-review ./dist \
   --tier inference --output "$HOME/codex-review"
 ```
 
@@ -299,7 +299,7 @@ Codex must be installed and signed in. It runs read-only with an ephemeral
 session. The default Luna reviewer uses maximum reasoning effort. A custom
 model uses its CLI default. Check validates the response against the bundle
 before saving
-`review.json`. Import that file with the command above. An ephemeral session
+`review.json`. Import that file with the command above, using `--review "$HOME/codex-review/review.json" --json "$HOME/codex-import.json"`. An ephemeral session
 still sends evidence to the model service. If the review fails, Check exits
 with `2` and keeps the bundle for inspection. It saves `review.json` only after
 validation succeeds.
@@ -370,7 +370,7 @@ Check does **not** load `.env` automatically. Pass Node's `--env-file` flag
 
 ```bash
 node --env-file="$HOME/.config/praxity-check/.env" \
-  /absolute/path/to/praxity-check/src/cli.ts prepare-review /absolute/path/to/site/dist \
+  "/absolute/path/to/praxity-check/src/cli.ts" prepare-review "/absolute/path/to/site/dist" \
   --tier inference --reviewer manual --classifier jev --output "/absolute/path/to/new-review"
 ```
 
