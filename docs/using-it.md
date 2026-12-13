@@ -236,7 +236,7 @@ Create a new bundle directory outside the checked folder:
 
 ```bash
 node /absolute/path/to/praxity-check/src/cli.ts prepare-review ./dist \
-  --output /private/new-review --reviewer manual
+  --output "$HOME/html-review" --reviewer manual --classifier none
 ```
 
 Give your reviewer the bundle's `review-prompt.md`, `review.schema.json` and
@@ -247,12 +247,13 @@ and `evidence.json`, then import it:
 ```bash
 node /absolute/path/to/praxity-check/src/cli.ts check ./dist \
   --tier inference --checks accessibility \
-  --review /private/new-review/review.json --json report.json
+  --review "$HOME/html-review/review.json" --json report.json
 ```
 
 The import verifies the local files and retained evidence. It does not run a
-browser or repeat the automated checks. Omit `--tier inference` to run those
-checks alongside the imported review. Only automated findings affect the failure
+browser or repeat the automated checks. To run automated checks and import together, omit `--tier`
+and keep `--review` plus your original `--checks`, `--min-confidence`, and
+`--scenarios` options. Only automated findings affect the failure
 exit code; model observations remain separate.
 
 After changing any HTML or local asset, prepare and review a new bundle.
@@ -291,7 +292,7 @@ sends course content to Codex's external model service:
 
 ```bash
 node /absolute/path/to/praxity-check/src/cli.ts prepare-review ./dist \
-  --tier inference --output /private/new-review
+  --tier inference --output "$HOME/codex-review"
 ```
 
 Codex must be installed and signed in. It runs read-only with an ephemeral
@@ -370,7 +371,7 @@ Check does **not** load `.env` automatically. Pass Node's `--env-file` flag
 ```bash
 node --env-file="$HOME/.config/praxity-check/.env" \
   /absolute/path/to/praxity-check/src/cli.ts prepare-review /absolute/path/to/site/dist \
-  --reviewer manual --classifier jev --output /absolute/path/to/new-review
+  --tier inference --reviewer manual --classifier jev --output "/absolute/path/to/new-review"
 ```
 
 Replace the script, target and output paths. The output directory must be new

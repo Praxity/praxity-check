@@ -106,35 +106,59 @@ pass `--reviewer manual`. Omitting `--tier` does not block external calls if you
 pass `--reviewer codex` or `--classifier jev`. Codex receives the prompt, selected
 PDF overview images for PDFs, and read access to bundle files. Optional
 `--classifier jev` runs independently even with `--reviewer manual`, sending
-eligible retained HTML or extracted PDF page text (no image attachments; skips
-empty inputs, truncated inputs, and PDF pages over 10,000 characters) to
-TypeSafe's Jev API. Pass `--reviewer manual --classifier none` so Check makes no
+eligible retained HTML or extracted PDF page text to TypeSafe's Jev API.
+Jev skips empty or truncated inputs and PDF pages over 10,000 characters.
+Check sends no separate image attachments to Jev. Pass `--reviewer manual --classifier none` so Check makes no
 service calls. Any hosted AI app you later share the bundle with can still
 receive those files.
 
 ```sh
 node src/cli.ts check course.zip --checks accessibility --tier deterministic
 node src/cli.ts check handout.pdf --checks design --tier deterministic --paper-size A4
-node src/cli.ts prepare-review handout.pdf --checks design --reviewer manual --classifier none --focus visual --design-evidence --output /private/new-review
-node src/cli.ts check handout.pdf --checks design --tier inference --review /private/new-review/review.json --review-bundle /private/new-review/manifest.json --json report.json
 ```
 
-Before the import, give your agent or chosen reviewer the bundle's
-`review-prompt.md`, `review.schema.json` and evidence, then save its JSON
-response as `review.json` in the bundle.
+Run these POSIX `sh` examples from the `praxity-check` repository root using an example PDF (`"handout.pdf"`) or an example exported HTML folder (`"dist"`). Write outputs outside the input and choose a fresh subfolder name for each run.
 
-HTML design checks are not implemented. Requesting them rejects the run before
-launching a browser, including mixed accessibility/design requests. HTML
-`prepare-review` prints Markdown. Add `--output <new-directory>` to save a bundle
-(required for saved bundles, Codex, or Jev).
+**PDF manual review.**
+
+1. Create `"$HOME/check-out"` if needed and prepare a fresh PDF review bundle without launching Codex or Jev.
 
 ```sh
-node src/cli.ts prepare-review "<input>" --checks accessibility --reviewer manual --classifier none --output "<new-bundle>"
+mkdir -p "$HOME/check-out"
+node src/cli.ts prepare-review "handout.pdf" --checks design --reviewer manual --classifier none --focus visual --design-evidence --output "$HOME/check-out/pdf-review"
 ```
 
-To import only, add `--tier inference --review "<new-bundle>/review.json"` to
-`check`. This imports retained evidence without launching a browser or running
-deterministic checks. To run automated checks and import together, omit `--tier`
+2. Give your agent or chosen reviewer `"$HOME/check-out/pdf-review/review-prompt.md"`, `"$HOME/check-out/pdf-review/review.schema.json"`, `manifest.json` and the bundle evidence, then save its JSON response as `"$HOME/check-out/pdf-review/review.json"`.
+
+3. Import the saved review with `--review-bundle` and the same `--checks` domains used during preparation.
+
+```sh
+node src/cli.ts check "handout.pdf" --checks design --tier inference --review "$HOME/check-out/pdf-review/review.json" --review-bundle "$HOME/check-out/pdf-review/manifest.json" --json "$HOME/check-out/pdf-report.json"
+```
+
+HTML design checks are not implemented. Requesting them rejects the run before
+launching a browser, including mixed accessibility/design requests.
+
+**HTML manual review.**
+
+HTML `prepare-review` prints Markdown. Adding `--output <new-directory>` also saves a bundle and is required for HTML Codex, Jev, or importable reviews.
+
+1. Create `"$HOME/check-out"` if needed and prepare a fresh HTML review bundle without launching Codex or Jev.
+
+```sh
+mkdir -p "$HOME/check-out"
+node src/cli.ts prepare-review "dist" --checks accessibility --reviewer manual --classifier none --output "$HOME/check-out/html-review"
+```
+
+2. Give your agent or chosen reviewer `"$HOME/check-out/html-review/review-prompt.md"`, `"$HOME/check-out/html-review/review.schema.json"`, `manifest.json` and the bundle evidence, then save its JSON response as `"$HOME/check-out/html-review/review.json"`.
+
+3. Import the saved review.
+
+```sh
+node src/cli.ts check "dist" --checks accessibility --tier inference --review "$HOME/check-out/html-review/review.json" --json "$HOME/check-out/html-report.json"
+```
+
+To run automated checks and import together, omit `--tier`
 and keep `--review` plus your original `--checks`, `--min-confidence`, and
 `--scenarios` options. Only deterministic findings affect the failure exit code.
 
@@ -192,12 +216,12 @@ Prepare the evidence:
 node src/cli.ts prepare-review /absolute/path/to/site/dist --reviewer manual > review-evidence.md
 ```
 
-For an importable review, add `--output /private/new-review`. Give the reviewer
+For an importable review, add `--output "$HOME/html-review"`. Give the reviewer
 that bundle's `review-prompt.md`, schema and evidence. Save its JSON response as
 `review.json` beside `manifest.json` and `evidence.json`, then import it:
 
 ```bash
-node src/cli.ts check /absolute/path/to/site/dist --tier inference --checks accessibility --review /private/new-review/review.json --json report.json
+node src/cli.ts check /absolute/path/to/site/dist --tier inference --checks accessibility --review "$HOME/html-review/review.json" --json report.json
 ```
 
 Changing HTML or any local asset invalidates the review. Prepare a new bundle
