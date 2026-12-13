@@ -100,27 +100,74 @@ you need it. Deterministic checks use fixed rules and
 measurements. Inference reviews require a reviewer and never establish machine
 conformance, even when their confidence is high.
 
+`prepare-review` can send course content to external services. Explicit
+`--tier inference` selects external Codex by default (`gpt-5.6-luna`) unless you
+pass `--reviewer manual`. Omitting `--tier` does not block external calls if you
+pass `--reviewer codex` or `--classifier jev`. Codex receives the prompt, selected
+PDF overview images for PDFs, and read access to bundle files. Optional
+`--classifier jev` runs independently even with `--reviewer manual`, sending
+eligible retained HTML or extracted PDF page text to TypeSafe's Jev API.
+Jev skips empty or truncated inputs and PDF pages over 10,000 characters.
+Check sends no separate image attachments to Jev. Pass `--reviewer manual --classifier none` so Check makes no
+service calls. Any hosted AI app you later share the bundle with can still
+receive those files.
+
+Run these POSIX `sh` examples from the `praxity-check` repository root using an example SCORM ZIP (`course.zip`), a PDF (`"handout.pdf"`) or an exported HTML folder (`"dist"`). Write outputs outside the input and choose a fresh subfolder name for each run.
+
 ```sh
 node src/cli.ts check course.zip --checks accessibility --tier deterministic
 node src/cli.ts check handout.pdf --checks design --tier deterministic --paper-size A4
-node src/cli.ts prepare-review handout.pdf --checks design --tier inference --focus visual --design-evidence --output /private/new-review
-node src/cli.ts check handout.pdf --checks design --tier inference --review /private/review.json --review-bundle /private/new-review/manifest.json --json report.json
 ```
 
+### PDF manual review
+
+1. Create `"$HOME/check-out"` if needed and prepare a fresh PDF review bundle without launching Codex or Jev.
+
+   ```sh
+   mkdir -p "$HOME/check-out"
+   node src/cli.ts prepare-review "handout.pdf" --checks design --reviewer manual --classifier none --focus visual --design-evidence --output "$HOME/check-out/pdf-review"
+   ```
+
+2. Give your agent or chosen reviewer `"$HOME/check-out/pdf-review/review-prompt.md"`, `"$HOME/check-out/pdf-review/review.schema.json"`, `manifest.json` and the selected page images, page facts and any design measurements and crops. Save the JSON response as `"$HOME/check-out/pdf-review/review.json"`.
+
+3. Import the saved review with `--review-bundle` and the same `--checks` domains used during preparation.
+
+   ```sh
+   node src/cli.ts check "handout.pdf" --checks design --tier inference --review "$HOME/check-out/pdf-review/review.json" --review-bundle "$HOME/check-out/pdf-review/manifest.json" --json "$HOME/check-out/pdf-report.json"
+   ```
+
+### HTML manual review
+
 HTML design checks are not implemented. Requesting them rejects the run before
-launching a browser, including mixed accessibility/design requests. HTML inference
-uses `prepare-review --checks accessibility --tier inference --output <new-directory>`
-to prepare an importable bundle. After reviewing it, use `check --tier inference
---review <bundle>/review.json`. This imports retained evidence without launching a
-browser or running deterministic checks. Omitting `--tier` with `--review` runs
-deterministic checks alongside the review; only deterministic findings affect
-the failure exit code.
+launching a browser, including mixed accessibility/design requests.
+
+HTML `prepare-review` prints Markdown. Adding `--output <new-directory>` also saves a bundle and is required for HTML Codex, Jev, or importable reviews.
+
+1. Create `"$HOME/check-out"` if needed and prepare a fresh HTML review bundle without launching Codex or Jev.
+
+   ```sh
+   mkdir -p "$HOME/check-out"
+   node src/cli.ts prepare-review "dist" --checks accessibility --reviewer manual --classifier none --output "$HOME/check-out/html-review"
+   ```
+
+2. Give your agent or chosen reviewer `"$HOME/check-out/html-review/review-prompt.md"`, `"$HOME/check-out/html-review/review.schema.json"`, `manifest.json` and `evidence.json`. Save the JSON response as `"$HOME/check-out/html-review/review.json"`.
+
+3. Import the saved review.
+
+   ```sh
+   node src/cli.ts check "dist" --checks accessibility --tier inference --review "$HOME/check-out/html-review/review.json" --json "$HOME/check-out/html-report.json"
+   ```
+
+To run automated checks and import together, omit `--tier`
+and keep `--review` plus the `--checks`, `--min-confidence`, and
+`--scenarios` options from your earlier automated HTML check. Only deterministic findings affect the failure exit code.
 
 PDF accessibility includes PDF/UA machine validation. Design includes paper size,
 image PPI and sparse-page checks. Font embedding and missing extracted text are
 shared checks. Supporting fact extraction runs for either domain. Inference-only
 PDF runs extract supporting facts and import reviews without running deterministic
-quality checks or the PDF/UA validator. Use a separate deterministic run for those.
+quality checks or the PDF/UA validator. To run automated checks and import
+together, omit `--tier` and keep `--checks`, `--review`, and `--review-bundle`.
 New PDF reviews require `--review-bundle <bundle>/manifest.json` at import. The review
 binds the exact prepared manifest, including context, selected pages and artifact hashes.
 Changing the PDF, renders, facts or context requires a new review.
@@ -129,16 +176,20 @@ bundles. Optional `--min-text-size-pt 10` states a requirement for all extracted
 text; it is not a universal readability threshold. Measurements need visual review.
 
 PDF and HTML default to accessibility checks. Use `--checks accessibility,design`
-for both PDF domains. Review preparation uses `--tier inference` and
-`--focus visual|usability`. Imports accept only `pdf-review-4` and `html-review-2`.
-PDF reviews declare domains and bind the prepared bundle; imports reject findings
-outside those domains. See the [PDF report guide](docs/pdf-report-v1.md#optional-inference-review).
+for both PDF domains. Preserve the same `--checks` domains when preparing and
+importing a PDF review. Review preparation uses `--focus visual|usability`.
+Imports accept only `pdf-review-4` and `html-review-2`. PDF reviews declare domains and bind the prepared bundle; imports reject findings
+outside those domains. See the [PDF report guide](docs/pdf-report-v1.md#review-bundles-and-design-evidence).
 
 ## Check a PDF
 
 ```sh
-pnpm check check handout.pdf --json pdf-report.json --min-image-ppi 150 --paper-size A4
+pnpm check check handout.pdf --checks accessibility,design --json pdf-report.json --min-image-ppi 150 --paper-size A4
 ```
+
+Automated PDF checks require `--checks design` (or `accessibility,design`) for
+`--paper-size` (A4 or Letter, in either orientation), `--min-image-ppi` (pixels
+per inch), and `--max-sparse-words`.
 
 PDFium is installed with Check. Run `node src/cli.ts setup pdf` for veraPDF and Java. Select an existing veraPDF with
 `--verapdf /path/to/verapdf`, `VERAPDF`, or PATH. PDF checks run the PDF/UA-1
@@ -162,15 +213,15 @@ focus-changing flows.
 Prepare the evidence:
 
 ```bash
-node src/cli.ts prepare-review /absolute/path/to/site/dist --reviewer manual > review-evidence.md
+node src/cli.ts prepare-review "/absolute/path/to/site/dist" --reviewer manual --classifier none > review-evidence.md
 ```
 
-For an importable review, add `--output /private/new-review`. Give the reviewer
+For an importable review, choose a new folder outside the input with `--output "$HOME/html-review"`. Give the reviewer
 that bundle's `review-prompt.md`, schema and evidence. Save its JSON response as
 `review.json` beside `manifest.json` and `evidence.json`, then import it:
 
 ```bash
-node src/cli.ts check /absolute/path/to/site/dist --tier inference --checks accessibility --review /private/new-review/review.json --json report.json
+node src/cli.ts check "/absolute/path/to/site/dist" --tier inference --checks accessibility --review "$HOME/html-review/review.json" --json "$HOME/html-import.json"
 ```
 
 Changing HTML or any local asset invalidates the review. Prepare a new bundle

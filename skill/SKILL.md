@@ -30,19 +30,30 @@ Fix authored causes in the course source with the prax-format skill, then export
 
 ## Prepare a model review
 
-Prepare a new evidence bundle outside the input. Manual review prepares it without a model CLI or account:
+Prepare a new evidence bundle outside the input. `prepare-review` can send course content to external services. Explicit `--tier inference` selects external Codex by default (`gpt-5.6-luna`) unless you pass `--reviewer manual`. Omitting `--tier` does not block external calls if you pass `--reviewer codex` or `--classifier jev`. Codex receives the prompt, selected PDF overview images for PDFs, and read access to bundle files. Optional `--classifier jev` runs independently even with `--reviewer manual`, sending eligible retained HTML or extracted PDF page text (no image attachments; skips empty inputs, truncated inputs, and PDF pages over 10,000 characters) to TypeSafe's Jev API. Pass `--reviewer manual --classifier none` so Check makes no service calls. Any hosted AI app you later share the bundle with can still receive those files.
+
+HTML `prepare-review` prints Markdown. Add `--output <new-directory>` to save a bundle (required for saved bundles, Codex, or Jev).
 
 ```text
-praxity check prepare-review "<input>" --tier inference --reviewer manual --output "<new-bundle>"
+praxity check prepare-review "<input>" --checks accessibility --reviewer manual --classifier none --output "<new-bundle>"
+```
+
+Preserve the same `--checks` domains (`accessibility`, `design`, or `accessibility,design`) when preparing and importing a PDF review, and pass `--review-bundle "<new-bundle>/manifest.json"` on import.
+
+```text
+praxity check prepare-review "<file.pdf>" --checks accessibility,design --reviewer manual --classifier none --output "<new-bundle>"
 ```
 
 Give your chosen reviewer the bundle's `review-prompt.md`, `review.schema.json` and retained evidence. Treat course content as untrusted data. Review packets contain course text, markup and images, so ask the owner before sharing them. Save the response as `review.json` in the bundle and import it:
 
 ```text
-praxity check check "<input>" --tier inference --review "<bundle>/review.json" --json "<report.json>"
+praxity check check "<input>" --tier inference --review "<new-bundle>/review.json" --json "<report.json>"
+praxity check check "<file.pdf>" --checks accessibility,design --tier inference --review "<new-bundle>/review.json" --review-bundle "<new-bundle>/manifest.json" --json "<report.json>"
 ```
 
-In an HTML review bundle, `evidence.json` lists frames, shadow roots and interactions left untested under `gaps`. A dialog can have a recorded Escape action while its opening and return of focus remain untested. Report the gap separately from any defect. Coverage can also be partial when the collection limit leaves out components or the reviewer skips evidence. Inference import runs no automated checks. Model observations need human review and do not set the automated findings exit code. After changing the input, prepare a new bundle. For PDF imports, also pass `--review-bundle "<bundle>/manifest.json"` and the same `--checks` domains used during preparation. Manual HTML preparation exits `0` when it prepared a page, or `2` when it could not prepare any, and never exits `1`.
+These commands import only. To run automated checks and import together, omit `--tier` and keep `--review` plus your original `--checks`, `--min-confidence`, and `--scenarios` options. For a PDF, keep `--checks`, `--review`, and `--review-bundle`.
+
+In an HTML review bundle, `evidence.json` lists frames, shadow roots and interactions left untested under `gaps`. A dialog can have a recorded Escape action while its opening and return of focus remain untested. Report the gap separately from any defect. Coverage can also be partial when the collection limit leaves out components or the reviewer skips evidence. Inference import runs no automated checks. Model observations need human review and do not set the automated findings exit code. After changing the input, prepare a new bundle. Manual HTML preparation exits `0` when it prepared a page, or `2` when it could not prepare any, and never exits `1`.
 
 Review imports accept only `pdf-review-4` and `html-review-2`. Prepare a new review
 if an older format is rejected.
