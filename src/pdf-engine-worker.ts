@@ -177,7 +177,7 @@ function compensateAnnotationRotation(page: number, number: number) {
 		}
 	} finally { free(ptr); }
 }
-function objects(page: number, visit: (object: number, transform: Matrix) => void, annotations: boolean) {
+function objects(page: number, visit: (object: number, transform: Matrix) => void) {
 	let visited = 0;
 	const walk = (object: number, parent: Matrix, depth = 0) => {
 		if (++visited > 100_000 || depth > 64) throw new Error("PDF object traversal limit exceeded");
@@ -188,15 +188,6 @@ function objects(page: number, visit: (object: number, transform: Matrix) => voi
 		} else visit(object, parent);
 	};
 	for (let i = 0; i < p.FPDFPage_CountObjects(page); i++) walk(p.FPDFPage_GetObject(page, i), identity);
-	if (annotations) for (let i = 0; i < p.FPDFPage_GetAnnotCount(page); i++) {
-		const annot = p.FPDFPage_GetAnnot(page, i); checked(annot, "annotation");
-		try {
-			if (!annotationVisible(annot)) continue;
-			if (p.FPDFAnnot_IsObjectSupportedSubtype(p.FPDFAnnot_GetSubtype(annot))) {
-				for (let j = 0; j < p.FPDFAnnot_GetObjectCount(annot); j++) walk(p.FPDFAnnot_GetObject(annot, j), identity);
-			}
-		} finally { p.FPDFPage_CloseAnnot(annot); }
-	}
 }
 function fonts() {
 	const inventory = new Map<string, PdfFont>();
@@ -210,7 +201,7 @@ function fonts() {
 		const fact: PdfFont = inventory.get(key) ?? { name, embedded: !!embedded, pages: [] };
 		if (!fact.pages.includes(number)) fact.pages.push(number);
 		inventory.set(key, fact);
-	}, false), true);
+	}), true);
 	return [...inventory.values()];
 }
 function images(): PdfImage[] {
@@ -226,7 +217,7 @@ function images(): PdfImage[] {
 			const xPpi = width * 72 / Math.hypot(transform[0], transform[1]), yPpi = height * 72 / Math.hypot(transform[2], transform[3]);
 			if (![xPpi, yPpi].every(n => Number.isFinite(n) && n > 0)) throw new Error("Invalid image resolution");
 			inventory.push({ page: number, number: inventory.length, width, height, bitsPerPixel, colorSpace, colorSpaceKnown: colorSpace !== 0, xPpi, yPpi });
-		}, false), true);
+		}), true);
 	} finally { free(ptr); }
 	return inventory;
 }
@@ -321,7 +312,7 @@ function replacements(page: number, geometry: PdfPage) {
 				else groups.set(mark, { text, rect, objects: [object] });
 				break;
 			}
-		}, false);
+		});
 	} finally { free(ptr); }
 	return [...groups.values()];
 }
