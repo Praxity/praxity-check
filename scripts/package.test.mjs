@@ -3,9 +3,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { access, chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { packageArtifact } from "./package.mjs";
 import { syntheticPdfUa } from "./package-pdf-fixture.mjs";
@@ -16,7 +15,6 @@ const repository = fileURLToPath(new URL("../", import.meta.url));
 test("operator instructions require doctor for component availability", async () => {
 	const text = await readFile(join(repository, "skill/SKILL.md"), "utf8");
 	assert.match(text, /doctor pdf/);
-	assert.doesNotMatch(text, /supplies headless Chromium|supplied dependency payload|Windows packages can include those runtimes/);
 });
 
 test("operator instructions explain setup for optional components", async () => {

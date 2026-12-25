@@ -31,7 +31,6 @@ test("real PDF sparse and empty candidates retain intentional artwork and cover 
 	assert.equal(extraction.machineStatus, "complete");
 	const facts = extraction.facts;
 	const result = evaluatePdfPrint(facts, { maxSparseWords: 3 });
-	assert.deepEqual(result.findings, []);
 	assert.deepEqual(result.needsReview.filter((i) => i.rule === "page.sparse-content").map((i) => i.location.page), [2, 5]);
 	assert.deepEqual(result.needsReview.filter((i) => i.rule === "text.extractable").map((i) => i.location.page), [3, 4]);
 	assert.ok(result.evaluations.every((e) => e.outcome === "cantTell"));

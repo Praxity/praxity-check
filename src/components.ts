@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { homedir, cpus, release } from "node:os";
 import { createRequire } from "node:module";
 import * as nodePath from "node:path";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 export const runtimePins = Object.freeze({
 	java: {
 		version: "17.0.20.1+1", directory: "jdk-17.0.20.1+1-jre",
@@ -244,7 +244,7 @@ async function executablePath(host: ComponentHost, value: string, source: Compon
  return null;
 }
 
-export async function resolveComponent(host: ComponentHost, id: ComponentId, explicit?: string, options: { probeVersion?: boolean; validatorExecutable?: string; javaPurpose?: "installer" } = {}): Promise<ComponentResolution> {
+export async function resolveComponent(host: ComponentHost, id: ComponentId, explicit?: string, options: { probeVersion?: boolean; javaPurpose?: "installer" } = {}): Promise<ComponentResolution> {
  const { join } = host.path;
  const component = (await componentDefinitions(host)).find(item => item.id === id)!;
  const missing = (inventory: ComponentResolution["inventory"] = "absent", path: string | null = null): ComponentResolution => ({ id, usable: false, source: null, path, version: null, pinned: null, inventory, reason: `${id === "browser" ? "Browser" : id === "java" ? "Java 17 or newer" : "veraPDF"} is ${inventory === "damaged" ? "damaged" : "not installed"}; checks not run. Run check setup ${component.checks.join(" ")}.` });
@@ -253,7 +253,7 @@ export async function resolveComponent(host: ComponentHost, id: ComponentId, exp
  let selectionName = explicit === undefined ? undefined : "the executable argument";
  let classpath: string | undefined;
  let wrapperJava = false;
- const validator = validatorSelection(host, id === "verapdf" ? explicit : options.validatorExecutable);
+ const validator = validatorSelection(host, id === "verapdf" ? explicit : undefined);
  if (id === "verapdf") { value = validator.value; classpath = validator.classpath; }
  if (id === "java" && value === undefined) {
   const keys = validator.direct ? ["VERAPDF_JAVA"] : host.platform === "win32" ? ["JAVACMD"] : ["JAVACMD", "JAVA_HOME"];
@@ -264,7 +264,7 @@ export async function resolveComponent(host: ComponentHost, id: ComponentId, exp
    selectionName = key;
    break;
   }
-  wrapperJava = options.javaPurpose !== "installer" && (options.validatorExecutable !== undefined || !!validator.value && !validator.direct);
+  wrapperJava = options.javaPurpose !== "installer" && !!validator.value && !validator.direct;
   if (options.javaPurpose !== "installer" && !wrapperJava && !validator.direct) {
    const definition = (await componentDefinitions(host)).find(item => item.id === "verapdf")!;
    wrapperJava = await checkInventory(componentDirectory(host, definition), definition, host) !== "intact"

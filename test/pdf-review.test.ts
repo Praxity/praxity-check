@@ -85,7 +85,7 @@ test("acceptance rejects tampered retained evidence, changed context and bundle 
 });
 
 test("acceptance enforces the automated modern-review requirement before bundle reads", async (t) => {
-	const { directory, manifest, manifestPath, boundReview } = await retainedBundle();
+	const { directory, manifestPath, boundReview } = await retainedBundle();
 	t.after(() => rm(directory, { recursive: true, force: true }));
 	const { bundleSha256, ...unbound } = boundReview;
 	const legacy = { ...unbound, schemaVersion: "pdf-review-3" };

@@ -7,9 +7,9 @@ import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { crc32, gzipSync } from "node:zlib";
 import { extractComponentArchive } from "../src/archives.ts";
-import { componentDirectory, componentManifest, doctor, resolveComponent, runtimePins, type Component } from "../src/components.ts";
+import { componentDirectory, componentManifest, doctor, resolveComponent, runtimePins } from "../src/components.ts";
 import { checkPdfAccessibility } from "../src/pdf-accessibility.ts";
-import { downloadVerified, setup, setupCli, setupHost, type SetupHost } from "../src/setup.ts";
+import { downloadVerified, setup, setupCli, setupHost } from "../src/setup.ts";
 type Entry = {
     name: string;
     data?: string;

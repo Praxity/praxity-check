@@ -172,7 +172,7 @@ export function validateHtmlReview(value: unknown, contentSha256: string, eviden
 		for (const key of ["message", "action", "consequence", "verification"]) text(finding[key]);
 		record(finding.evidence, ["observation", "traceIds"]); text(finding.evidence.observation); strings(finding.evidence.traceIds, 32);
 		if (finding.evidence.traceIds.some((id) => !candidate.traces.some((trace) => trace.id === id))) throw new Error("HTML finding cites an unknown action trace");
-		if (finding.claim === "coverage" && (value.schemaVersion !== "html-review-2" || finding.category !== "needs-context")) throw new Error("Coverage describes missing evidence and requires html-review-2 with needs-context");
+		if (finding.claim === "coverage" && finding.category !== "needs-context") throw new Error("Coverage describes missing evidence and requires html-review-2 with needs-context");
 		if (finding.claim === "executed-behavior" && !finding.evidence.traceIds.length) throw new Error("Executed behavior requires a retained action trace; DOM alone cannot establish behavior");
 	}
 	return value as HtmlReview;

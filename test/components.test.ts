@@ -376,7 +376,7 @@ test("empty veraPDF variables allow managed and system validators", async t => {
 });
 
 test("Java selection matches each launcher across absent empty valid old and invalid overrides", async t => {
- for (const platform of ["win32", "darwin", "linux"]) for (const launcher of ["wrapper", "direct", "matched", "flag"]) await t.test(`${platform} ${launcher}`, async t => {
+ for (const platform of ["win32", "darwin", "linux"]) for (const launcher of ["wrapper", "direct", "matched"]) await t.test(`${platform} ${launcher}`, async t => {
   const host = await fixture(t, platform), { join, dirname } = host.path;
   const system = join(host.env.PATH!, platform === "win32" ? "java.exe" : "java");
   const goodHome = join(host.home, "good"), oldHome = join(host.home, "old"), invalidHome = join(host.home, "invalid");
@@ -390,7 +390,7 @@ test("Java selection matches each launcher across absent empty valid old and inv
    host.env = { ...base, VERAPDF_JAVA, JAVACMD, JAVA_HOME, ...(launcher === "wrapper" ? { VERAPDF: wrapper } : launcher === "matched" ? { VERAPDF: VERAPDF_JAVA } : {}) };
    const selected = platform === "win32" && ["direct", "matched"].includes(launcher) && VERAPDF_JAVA ? VERAPDF_JAVA
     : JAVACMD || (platform !== "win32" && JAVA_HOME ? join(JAVA_HOME, "bin", "java") : system);
-   const result = await resolveComponent(host, "java", undefined, launcher === "flag" ? { validatorExecutable: wrapper } : {});
+   const result = await resolveComponent(host, "java");
    const label = `${platform} ${launcher} VERAPDF_JAVA=${i} JAVACMD=${j} JAVA_HOME=${k}`;
    assert.equal(result.path, selected, label);
    assert.equal(result.usable, selected !== old && selected !== invalid, label);

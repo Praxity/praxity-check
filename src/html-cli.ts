@@ -103,7 +103,7 @@ export function parseArgs(args: string[]): Options {
 		throw new Error(USAGE);
 	}
 
-	const common = { target: command === "screen-reader" && /^[a-z][a-z0-9+.-]*:\/\//i.test(args[1]) ? args[1] : resolve(args[1]), allowNetwork: false };
+	const common = { target: resolve(args[1]), allowNetwork: false };
 	const options: Options = command === "check"
 		? { command, ...common, minConfidence: "high", reviewFiles: [] }
 		: command === "screen-reader"
@@ -142,7 +142,6 @@ export function parseArgs(args: string[]): Options {
 		if (!options.page || !options.control || !options.expected) {
 			throw new Error("screen-reader requires --page, --control, and --expected");
 		}
-		if (/^[a-z][a-z0-9+.-]*:\/\//i.test(options.target)) throw new Error("VoiceOver screen-reader action requires a folder or ZIP");
 	}
 	if (options.command !== "screen-reader") validateHtmlSelection(options.command, options);
 	if (options.command === "prepare-review") {

@@ -111,5 +111,3 @@ export async function blockAuditNetwork(auditOrigin: string, blocked: BlockedReq
 		}),
 	};
 }
-
-export type AuditNetworkGuard = Awaited<ReturnType<typeof blockAuditNetwork>>;

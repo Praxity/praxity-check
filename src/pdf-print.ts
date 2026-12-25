@@ -8,7 +8,7 @@ export function evaluatePdfPrint(facts: {
 	images?: { page: number; type?: string; colorSpaceKnown?: boolean }[];
 }, policy: PdfPrintPolicy = {}) {
 	if (policy.maxSparseWords !== undefined && (!Number.isSafeInteger(policy.maxSparseWords) || policy.maxSparseWords < 1)) throw new Error("maxSparseWords must be a positive safe integer");
-	const evaluations: Evaluation[] = [], findings: Review[] = [], needsReview: Review[] = [];
+	const evaluations: Evaluation[] = [], needsReview: Review[] = [];
 	const wordsByPage = new Map<number, string[]>();
 	for (const word of facts.words ?? []) {
 		if (!word.text.trim()) continue;
@@ -40,5 +40,5 @@ export function evaluatePdfPrint(facts: {
 		evaluations.push({ rule, outcome: needsReview.some((item) => item.rule === rule) ? "cantTell" : "inapplicable",
 			reason: rule === "text.extractable" ? "Screens for pages with no extracted words only. Extraction does not establish visibility, reading order or accessibility." : "Word-count review candidates only. Vector artwork, visible coverage and intended whitespace are not measured; absence of a candidate is not a layout verdict." });
 	}
-	return { evaluations, findings, needsReview };
+	return { evaluations, needsReview };
 }
