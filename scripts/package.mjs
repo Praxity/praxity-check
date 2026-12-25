@@ -41,7 +41,6 @@ export async function packageArtifact(values, inspectNode = executable => JSON.p
 		requireNode(version, pkg.engines.node);
 		await readFile(join(node, "LICENSE"));
 	}
-	if (values.dependencies) throw new Error("--dependencies is no longer supported; install components with check setup.");
 	const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
 	const dirty = Boolean(execFileSync("git", ["status", "--porcelain", "--untracked-files=normal"], { cwd: root, encoding: "utf8" }).trim());
 	await mkdir(output);
@@ -114,7 +113,7 @@ export async function packageArtifact(values, inspectNode = executable => JSON.p
 		schemaVersion: 1, tool: pkg.name, version: pkg.version, sourceRevision: revision, dirty,
 		platform: portable ? "any" : platform, arch: portable ? "any" : arch, node: version, nodeRequirement: pkg.engines.node,
 		entryPoint: portable ? "lib/cli.js" : platform === "win32" ? "bin/praxity-check.cmd" : "bin/praxity-check",
-		legalFiles: payload.filter(file => /(?:^|\/)(?:.*\.)?(?:licen[cs]e[^/]*|copying[^/]*|copyright[^/]*|notice[^/]*|third[- ]?party[^/]*|about)$/i.test(file.path) || file.path === "LICENSING.md" || file.path.startsWith("notices/pdfium/") || file.path.includes("/legal/") || file.path.startsWith("dependencies/notices/toolchain/") && !file.path.endsWith(".cmake")).map(file => file.path),
+		legalFiles: payload.filter(file => /(?:^|\/)(?:.*\.)?(?:licen[cs]e[^/]*|copying[^/]*|copyright[^/]*|notice[^/]*|third[- ]?party[^/]*|about)$/i.test(file.path) || file.path === "LICENSING.md" || file.path.startsWith("notices/pdfium/") || file.path.includes("/legal/")).map(file => file.path),
 		files: payload,
 		inventoryExcludes: portable ? ["capabilities.json", "inventory.json"] : ["capabilities.json"],
 		dependenciesSupplied: false,
@@ -146,7 +145,7 @@ function launcher(platform) {
 }
 
 if (import.meta.main) {
-	const { values } = parseArgs({ options: { ...Object.fromEntries(["node", "dependencies", "output", "platform", "arch"].map(name => [name, { type: "string" }])), portable: { type: "boolean" }, npm: { type: "boolean" } } });
+	const { values } = parseArgs({ options: { ...Object.fromEntries(["node", "output", "platform", "arch"].map(name => [name, { type: "string" }])), portable: { type: "boolean" }, npm: { type: "boolean" } } });
 	if (values.npm) await compileRuntime(join(root, "lib"));
 	else console.log(await packageArtifact(values));
 }

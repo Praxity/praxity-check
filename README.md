@@ -249,9 +249,7 @@ a package. Keep the artifact on its build platform and architecture.
 
 The package includes Node, Check, npm dependencies and PDFium. Browser, Java and
 veraPDF are installed separately with `bin/praxity-check setup` after consent.
-Launchers start Node and preserve explicit component variables. The old
-`--dependencies` packaging option is rejected. Runtime assembly scripts have
-been removed.
+Launchers start Node and preserve explicit component variables.
 
 `capabilities.json` records package files and component requirements. Its file
 hashes describe the package contents; run `doctor` to check installed components.

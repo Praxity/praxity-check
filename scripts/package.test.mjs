@@ -342,13 +342,6 @@ test("packaging rejects supplied Node and dependency target mismatches before wr
 	await assert.rejects(lstat(values.output), /ENOENT/);
 });
 
-test("package refuses runtime bundling before creating output", async t => {
- const root=await scratch(t);await writeFile(join(root,"LICENSE"),"fixture license");
- const output=join(root,"output");
- await assert.rejects(packageArtifact({node:root,output,dependencies:root},()=>({version:process.version,platform:process.platform,arch:process.arch})),/install components with check setup/);
- await assert.rejects(lstat(output),/ENOENT/);
-});
-
 test("package excludes hermetic browser caches inside npm dependencies", async t => {
 	const root = await scratch(t), node = join(root, "Node"), dependency = join(root, "fake dependency");
 	await mkdir(node); await writeFile(join(node, "node.exe"), "fixture Node"); await writeFile(join(node, "LICENSE"), "fixture licence");
