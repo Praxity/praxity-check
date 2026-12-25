@@ -14,7 +14,7 @@ export async function retainedBundle(pageCount = 3) {
 		await writeFile(join(directory, facts), factsBytes);
 		artifacts.push({ page, image, imageSha256: sha256(imageBytes), facts, factsSha256: sha256(factsBytes) });
 	}
-	const manifest = { schemaVersion: "pdf-review-bundle-2", documentSha256: hash, pageCount, selectedPages: [1, 2], tier: "inference", focus: "visual", checks: ["design"], coverage: pageCount === 2 ? "all-pages" : "sample", context: { audience: "New staff", use: "Read instructions" }, artifacts };
+	const manifest = { schemaVersion: "pdf-review-bundle-3", documentSha256: hash, pageCount, selectedPages: [1, 2], tier: "inference", focus: "visual", checks: ["design"], coverage: pageCount === 2 ? "all-pages" : "sample", context: { audience: "New staff", use: "Read instructions" }, artifacts };
 	const manifestBytes = JSON.stringify(manifest), manifestPath = join(directory, "manifest.json");
 	await writeFile(manifestPath, manifestBytes);
 	const boundReview = { schemaVersion: "pdf-review-4", documentSha256: hash, bundleSha256: sha256(manifestBytes), tier: "inference", focus: "visual", checks: ["design"], pagesReviewed: [1], reviewer: { model: "test-model" }, findings: [] };

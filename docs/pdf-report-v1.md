@@ -151,7 +151,7 @@ must establish visible defects, contrast concerns and reader consequences.
 Font count, whitespace and mixed orientation alone are not defects.
 Model review remains inference, even when evidence hashes match.
 
-A pdf-review-4 import accepts a bound pdf-review-bundle-2 or -3 bundle.
+A pdf-review-4 import accepts only a bound pdf-review-bundle-3 bundle.
 Changing the renderer requires a newly prepared bundle and review.
 
 ## Comparing reports
