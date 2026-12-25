@@ -866,19 +866,13 @@ async function inspectListeners(
 	}
 }
 
-export async function mouseOnlyControls(page: Page, pageId: string): Promise<CheckResult> {
-	return mouseOnlyControlsFrom(await inspectListeners(page), pageId);
-}
-
-function mouseOnlyControlsFrom(inspected: ListenerInspection, pageId: string): CheckResult {
-	if (!inspected.snapshot) return { findings: [], notes: inspected.note ? [inspected.note] : [] };
-
+function mouseOnlyControlsFrom(snapshot: ListenerSnapshot, pageId: string): Finding[] {
 	const documentKeyTypes = new Set(
-		[...inspected.snapshot.document, ...inspected.snapshot.window]
+		[...snapshot.document, ...snapshot.window]
 			.map((listener) => listener.type)
 			.filter((type) => type === "keydown" || type === "keypress" || type === "keyup"),
 	);
-	const findings = inspected.snapshot.elements
+	const findings = snapshot.elements
 		.filter((el) => {
 			const types = new Set(el.listeners.map((listener) => listener.type));
 			const keyboardOnElement = ["keydown", "keypress", "keyup"].some((type) => types.has(type));
@@ -901,7 +895,7 @@ function mouseOnlyControlsFrom(inspected: ListenerInspection, pageId: string): C
 			basis: "WCAG 2.1.1 Keyboard (A)",
 			rule: "mouse-only-control",
 		}));
-	return { findings, notes: [] };
+	return findings;
 }
 
 function bareCharacter(source: string): string | undefined {
@@ -915,16 +909,11 @@ function bareCharacter(source: string): string | undefined {
 	return branch?.[2] && !/\s/u.test(branch[2]) ? branch[2] : undefined;
 }
 
-export async function characterKeyShortcuts(page: Page, pageId: string): Promise<CheckResult> {
-	return characterKeyShortcutsFrom(await inspectListeners(page), pageId);
-}
-
-function characterKeyShortcutsFrom(inspected: ListenerInspection, pageId: string): CheckResult {
-	if (!inspected.snapshot) return { findings: [], notes: inspected.note ? [inspected.note] : [] };
-	if (inspected.snapshot.hasShortcutControl) return { findings: [], notes: [] };
+function characterKeyShortcutsFrom(snapshot: ListenerSnapshot, pageId: string): Finding[] {
+	if (snapshot.hasShortcutControl) return [];
 
 	const findings: Finding[] = [];
-	for (const listener of [...inspected.snapshot.document, ...inspected.snapshot.window]) {
+	for (const listener of [...snapshot.document, ...snapshot.window]) {
 		if (!/^(?:keydown|keypress|keyup)$/.test(listener.type)) continue;
 		const key = bareCharacter(listener.source);
 		if (!key) continue;
@@ -938,7 +927,7 @@ function characterKeyShortcutsFrom(inspected: ListenerInspection, pageId: string
 			rule: "character-key-shortcut",
 		});
 	}
-	return { findings, notes: [] };
+	return findings;
 }
 
 const DOWN_ACTION =
@@ -949,16 +938,11 @@ const RELEASE: Record<string, string[]> = {
 	touchstart: ["touchend", "touchcancel"],
 };
 
-export async function pointerCancellation(page: Page, pageId: string): Promise<CheckResult> {
-	return pointerCancellationFrom(await inspectListeners(page), pageId);
-}
-
-function pointerCancellationFrom(inspected: ListenerInspection, pageId: string): CheckResult {
-	if (!inspected.snapshot) return { findings: [], notes: inspected.note ? [inspected.note] : [] };
-	if (inspected.snapshot.hasUndo) return { findings: [], notes: [] };
+function pointerCancellationFrom(snapshot: ListenerSnapshot, pageId: string): Finding[] {
+	if (snapshot.hasUndo) return [];
 
 	const findings: Finding[] = [];
-	for (const el of inspected.snapshot.elements) {
+	for (const el of snapshot.elements) {
 		if (!el.visible || el.essentialKey) continue;
 		const types = new Set(el.listeners.map((listener) => listener.type));
 		for (const [down, releases] of Object.entries(RELEASE)) {
@@ -977,20 +961,19 @@ function pointerCancellationFrom(inspected: ListenerInspection, pageId: string):
 			break;
 		}
 	}
-	return { findings, notes: [] };
+	return findings;
 }
 
 export async function interactionChecks(page: Page, pageId: string): Promise<CheckResult> {
 	const inspected = await inspectListeners(page);
 	if (!inspected.snapshot) return { findings: [], notes: inspected.note ? [inspected.note] : [] };
-	const results = [
-		mouseOnlyControlsFrom(inspected, pageId),
-		characterKeyShortcutsFrom(inspected, pageId),
-		pointerCancellationFrom(inspected, pageId),
-	];
 	return {
-		findings: results.flatMap((result) => result.findings),
-		notes: results.flatMap((result) => result.notes),
+		findings: [
+			...mouseOnlyControlsFrom(inspected.snapshot, pageId),
+			...characterKeyShortcutsFrom(inspected.snapshot, pageId),
+			...pointerCancellationFrom(inspected.snapshot, pageId),
+		],
+		notes: [],
 	};
 }
 
