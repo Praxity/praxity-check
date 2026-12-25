@@ -77,6 +77,31 @@ function pdf() {
 	return bytes + `xref\n0 6\n0000000000 65535 f \n${offsets.map(offset => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
 }
 
+async function installCodexOnWindows(prefix: string, script: string) {
+	const packageBin = join(prefix, "node_modules", "@openai", "codex", "bin");
+	await mkdir(packageBin, { recursive: true });
+	await writeFile(join(prefix, "codex.cmd"), '@node "%~dp0\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n');
+	await writeFile(join(packageBin, "codex.js"), script);
+}
+
+test("reviewer runs a Codex that npm installed on Windows", async t => {
+	const dir = await mkdtemp(join(tmpdir(), "check-review-windows-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const npm = join(dir, "npm prefix"), bundle = join(dir, "review bundle");
+	await installCodexOnWindows(npm, `const fs = require('node:fs'); const args = process.argv.slice(2); fs.writeFileSync(args[args.indexOf('-o') + 1], JSON.stringify({ reviewer: { model: args[args.indexOf('-m') + 1] }, prompt: fs.readFileSync(0, 'utf8') }));`);
+	await mkdir(bundle);
+	await writeFile(join(bundle, "manifest.json"), "{}");
+	await writeFile(join(bundle, "review-prompt.md"), "Review this evidence");
+	const platform = Object.getOwnPropertyDescriptor(process, "platform")!, path = process.env.PATH;
+	t.after(() => { Object.defineProperty(process, "platform", platform); process.env.PATH = path; });
+	Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+	process.env.PATH = npm;
+	await runPreparedReview(bundle, { reviewer: "codex", model: "preferred-model" }, input, async () => {});
+	const review = JSON.parse(await readFile(join(bundle, "review.json"), "utf8"));
+	assert.equal(review.reviewer.model, "preferred-model");
+	assert.match(review.prompt, /^Review this evidence/);
+});
+
 test("CLI runs an authenticated reviewer command for HTML and PDF, validates bindings, preserves failed raw output and attaches PDF images", async t => {
 	const dir = await mkdtemp(join(tmpdir(), "check-review-runner-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
@@ -84,8 +109,6 @@ test("CLI runs an authenticated reviewer command for HTML and PDF, validates bin
 	await mkdir(bin); await mkdir(source);
 	await writeFile(join(source, "index.html"), '<!doctype html><html lang="en"><title>Review fixture</title><h1>Details</h1><details><summary>Details</summary><p>More information</p></details></html>');
 	await writeFile(document, pdf());
-	const executable = join(bin, process.platform === "win32" ? "codex.exe" : "codex");
-	const fixture = join(bin, "reviewer.cjs");
 	const reviewer = `
 const fs = require('node:fs');
 const args = process.argv.slice(2);
@@ -103,15 +126,12 @@ const prompt = fs.readFileSync(0, 'utf8');
  console.log(JSON.stringify({ args, prompt, jevKey: process.env.JEV_API_KEY ?? null }));
  process.exit(0);
 `;
-	if (process.platform === "win32") {
-		await writeFile(fixture, reviewer);
-		await writeFile(join(bin, "launch.cjs"), `const cp = require('node:child_process'); const spawn = cp.spawn; cp.spawn = (command, args, options) => command === 'codex' ? spawn(process.execPath, [${JSON.stringify(fixture)}, ...args], options) : spawn(command, args, options); require('node:module').syncBuiltinESMExports();`);
-	} else {
-		await writeFile(executable, `#!${process.execPath}\n${reviewer}`);
-		await chmod(executable, 0o700);
+	if (process.platform === "win32") await installCodexOnWindows(bin, reviewer);
+	else {
+		await writeFile(join(bin, "codex"), `#!${process.execPath}\n${reviewer}`);
+		await chmod(join(bin, "codex"), 0o700);
 	}
 	const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, JEV_API_KEY: "do-not-forward-to-reviewer" };
-	if (process.platform === "win32") env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --require ${JSON.stringify(join(bin, "launch.cjs"))}`;
 	const run = (target: string, bundle: string, extra: string[] = [], environment = env) => spawnSync(process.execPath, [cli, "prepare-review", target, "--tier", "inference", "--output", bundle, ...extra], { encoding: "utf8", env: environment });
 	const legacy = spawnSync(process.execPath, [cli, "prepare-review", document, "--tier", "visual", "--reviewer", "codex"], { encoding: "utf8", env });
 	assert.equal(legacy.status, 2);

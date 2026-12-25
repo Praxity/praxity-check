@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { open, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 
 export type ReviewExecutionOptions = { classifier?: "none" | "jev"; reviewer?: "manual" | "codex"; model?: string };
 const hash = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -76,6 +77,16 @@ export async function classifyReview(input: ClassificationInput, key: string, fe
 	return { schemaVersion: "review-classification-1", status: "complete", advisory: true, model: MODEL, endpoint: ENDPOINT, sourceSha256: input.sourceSha256, kind: input.kind, records };
 }
 
+function codexCommand(): [string, string[]] {
+	if (process.platform !== "win32") return ["codex", []];
+	for (const folder of (process.env.PATH ?? "").split(delimiter).filter(isAbsolute)) {
+		if (existsSync(join(folder, "codex.exe"))) break;
+		const script = join(folder, "node_modules", "@openai", "codex", "bin", "codex.js");
+		if (existsSync(script)) return [process.execPath, [script]];
+	}
+	return ["codex", []];
+}
+
 async function codexReview(directory: string, model: string, prompt: string, images: string[]) {
 	const raw = join(directory, "review-response.txt");
 	const output = await open(raw, "wx", 0o600); await output.close();
@@ -83,9 +94,10 @@ async function codexReview(directory: string, model: string, prompt: string, ima
 	const args = ["exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check", "-C", directory, "-s", "read-only", "-c", 'approval_policy="never"', "-c", 'web_search="disabled"', "-m", model, ...(model === DEFAULT_REVIEW_MODEL ? ["-c", 'model_reasoning_effort="max"'] : []), ...images.flatMap(path => ["--image", path]), "--output-schema", join(directory, "review.schema.json"), "-o", raw, "-"];
 	const allowed = new Set(["PATH", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "TMPDIR", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "CODEX_HOME", "CODEX_SQLITE_HOME", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_FEDERATION_RULE_ID", "OPENAI_IDENTITY_TOKEN_FILE", "OPENAI_WORKLOAD_IDENTITY_CONTEXT", "CODEX_CA_CERTIFICATE", "SSL_CERT_FILE", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"]);
 	const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => allowed.has(process.platform === "win32" ? key.toUpperCase() : key)));
+	const [command, launcher] = codexCommand();
 	try {
 		await new Promise<void>((resolve, reject) => {
-			const child = spawn("codex", args, { cwd: directory, env, stdio: ["pipe", log.fd, log.fd], timeout: 15 * 60_000 });
+			const child = spawn(command, [...launcher, ...args], { cwd: directory, env, stdio: ["pipe", log.fd, log.fd], timeout: 15 * 60_000 });
 			child.on("error", reject);
 			child.on("close", (code, signal) => code === 0 ? resolve() : reject(new Error(`Codex review failed (${signal ?? code}); see reviewer.log. No review.json was saved.`)));
 			child.stdin!.on("error", () => {});
