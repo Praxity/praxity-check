@@ -1,6 +1,6 @@
 import { gunzipSync } from "node:zlib";
 import * as nodeFs from "node:fs/promises";
-import { dirname, isAbsolute, join, posix, resolve, sep } from "node:path";
+import { dirname, isAbsolute, posix, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import yauzl from "yauzl";
 export const MAX_TOTAL_BYTES = 4 * 1024 * 1024 * 1024;
@@ -45,7 +45,7 @@ export async function extractZip(zipPath: string | Buffer, root: string, limits:
     const maxTotalBytes = limits.maxTotalBytes ?? MAX_TOTAL_BYTES;
     const maxEntries = limits.maxEntries ?? MAX_ENTRIES;
     const maxRatio = limits.maxRatio ?? MAX_RATIO;
-    const zipBytes = Buffer.isBuffer(zipPath) ? zipPath : limits.component ? await files.readFile(zipPath) : undefined;
+    const zipBytes = Buffer.isBuffer(zipPath) ? zipPath : undefined;
     if (zipBytes && zipBytes.length > maxBytes)
         throw new UnsafeArchiveError("Component archive exceeds download limit");
     const seen = new Set<string>();

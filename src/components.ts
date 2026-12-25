@@ -7,25 +7,18 @@ import { promisify } from "node:util";
 import { homedir, cpus, release } from "node:os";
 import { createRequire } from "node:module";
 import * as nodePath from "node:path";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 export const runtimePins = Object.freeze({
 	java: {
 		version: "17.0.20.1+1", directory: "jdk-17.0.20.1+1-jre",
 		url: "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20.1%2B1/OpenJDK17U-jre_x64_windows_hotspot_17.0.20.1_1.zip",
 		sha256: "bc21a93923103cdaac93ee337b0ae4365e739fde36df823dd456bc67c8a9d352",
-		checksumUrl: "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20.1%2B1/OpenJDK17U-jre_x64_windows_hotspot_17.0.20.1_1.zip.sha256.txt",
-		sourceUrl: "https://github.com/adoptium/jdk17u/tree/jdk-17.0.20.1%2B1",
 	},
 	veraPDF: {
 		version: "1.30.2", directory: "verapdf-greenfield-1.30.2",
 		url: "https://software.verapdf.org/rel/1.30/verapdf-greenfield-1.30.2-installer.zip",
 		sha256: "6cc6341cb1af644044054b81f00a6590a7918abb18f762243de115258bcad838",
-		sourceUrl: "https://github.com/veraPDF/veraPDF-apps/tree/7d9b5c3f709846ab83f86ca1a538b24eac2d3f72",
 	},
-	licenses: [
-		{ name: "LICENSE.GPL", url: "https://raw.githubusercontent.com/veraPDF/veraPDF-apps/7d9b5c3f709846ab83f86ca1a538b24eac2d3f72/LICENSE.GPL", sha256: "d62f065830aa3739cc031156b9690805c7b2e811b4a178c8b4acd8725d561c94" },
-		{ name: "LICENSE.MPL", url: "https://raw.githubusercontent.com/veraPDF/veraPDF-apps/7d9b5c3f709846ab83f86ca1a538b24eac2d3f72/LICENSE.MPL", sha256: "af175b9d96ee93c21a036152e1b905b0b95304d4ae8c2c921c7609100ba8df7e" },
-	],
 });
 export const veraPdfMainClass = "org.verapdf.apps.GreenfieldCliWrapper";
 export function veraPdfJavaArgs(classpath: string, args: string[]): string[] {
@@ -251,7 +244,7 @@ async function executablePath(host: ComponentHost, value: string, source: Compon
  return null;
 }
 
-export async function resolveComponent(host: ComponentHost, id: ComponentId, explicit?: string, options: { probeVersion?: boolean; validatorExecutable?: string; javaPurpose?: "installer" } = {}): Promise<ComponentResolution> {
+export async function resolveComponent(host: ComponentHost, id: ComponentId, explicit?: string, options: { probeVersion?: boolean; javaPurpose?: "installer" } = {}): Promise<ComponentResolution> {
  const { join } = host.path;
  const component = (await componentDefinitions(host)).find(item => item.id === id)!;
  const missing = (inventory: ComponentResolution["inventory"] = "absent", path: string | null = null): ComponentResolution => ({ id, usable: false, source: null, path, version: null, pinned: null, inventory, reason: `${id === "browser" ? "Browser" : id === "java" ? "Java 17 or newer" : "veraPDF"} is ${inventory === "damaged" ? "damaged" : "not installed"}; checks not run. Run check setup ${component.checks.join(" ")}.` });
@@ -260,7 +253,7 @@ export async function resolveComponent(host: ComponentHost, id: ComponentId, exp
  let selectionName = explicit === undefined ? undefined : "the executable argument";
  let classpath: string | undefined;
  let wrapperJava = false;
- const validator = validatorSelection(host, id === "verapdf" ? explicit : options.validatorExecutable);
+ const validator = validatorSelection(host, id === "verapdf" ? explicit : undefined);
  if (id === "verapdf") { value = validator.value; classpath = validator.classpath; }
  if (id === "java" && value === undefined) {
   const keys = validator.direct ? ["VERAPDF_JAVA"] : host.platform === "win32" ? ["JAVACMD"] : ["JAVACMD", "JAVA_HOME"];
@@ -271,7 +264,7 @@ export async function resolveComponent(host: ComponentHost, id: ComponentId, exp
    selectionName = key;
    break;
   }
-  wrapperJava = options.javaPurpose !== "installer" && (options.validatorExecutable !== undefined || !!validator.value && !validator.direct);
+  wrapperJava = options.javaPurpose !== "installer" && !!validator.value && !validator.direct;
   if (options.javaPurpose !== "installer" && !wrapperJava && !validator.direct) {
    const definition = (await componentDefinitions(host)).find(item => item.id === "verapdf")!;
    wrapperJava = await checkInventory(componentDirectory(host, definition), definition, host) !== "intact"
@@ -381,11 +374,6 @@ function browserLayout(platform: string, arch: string, override?: string, osRele
  if (platform === "linux" && arch === "arm64") return { arch, directory: "chrome-linux", executable: "headless_shell" };
  if (platform === "win32") return { arch: "x64", directory: "chrome-headless-shell-win64", executable: "chrome-headless-shell.exe" };
  return null;
-}
-export function browserTarget(platform: string, arch: string) {
- const target = browserLayout(platform, arch);
- if (!target) throw new Error(`Runtime assembly supports macOS arm64 and Windows x64 only; received ${platform} ${arch}`);
- return target;
 }
 const browserArchives: Archive[] = [
   {

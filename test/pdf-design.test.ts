@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { inflateSync } from "node:zlib";
-import { measurePdfDesignPage, preparePdfDesignEvidence } from "../src/pdf-design.ts";
+import { preparePdfDesignEvidence } from "../src/pdf-design.ts";
 
 function pdf(width = 200, height = 300) {
 	const streams = ["BT /F1 12 Tf 30 170 Td (Normal) Tj ET BT /F1 4 Tf 30 130 Td (Tiny instruction) Tj ET q 1 0 0 rg 32 120 6 6 re f Q", "BT /F1 12 Tf 30 270 Td (Landscape) Tj ET", "BT /F1 12 Tf 30 170 Td (Rotated) Tj ET", "BT /F1 12 Tf 30 170 Td (Offset) Tj ET", ""];

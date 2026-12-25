@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { constants, createWriteStream } from "node:fs";
 import { lstat, mkdir, mkdtemp, open, readdir, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 
 import { MAX_TOTAL_BYTES, MAX_ENTRIES, asUnsafe, extractZip, type Limits } from "./archives.ts";

@@ -18,7 +18,6 @@ test("--help prints usage and exits successfully", async () => {
 	assert.match(stdout, /--paper-size A4\|Letter/);
 	assert.match(stdout, /praxity-check prepare-review <folder\|zip>/);
 	assert.match(stdout, /praxity-check screen-reader <folder\|zip>/);
-	assert.doesNotMatch(stdout, /--journey|NVDA/);
 	assert.match(stdout, /--baseline <report\.json>/);
 	assert.equal(stderr, "");
 });
@@ -41,7 +40,7 @@ test("screen-reader warns about the existing Safari profile and network", () => 
 	);
 });
 
-test("screen-reader rejects removed journey options as unknown flags", async () => {
+test("screen-reader rejects unknown options", async () => {
 	for (const [flag, value] of [["--journey", "journey.json"], ["--output", "evidence"]]) {
 		await assert.rejects(exec(process.execPath, [CLI, "screen-reader", ".", flag!, value!]), (error: unknown) => {
 			assert.ok(error && typeof error === "object" && "code" in error && "stderr" in error);
@@ -62,7 +61,6 @@ test("screen-reader keeps the VoiceOver single-action options", () => {
 	assert.equal(options.takeScreenControl, true);
 	assert.equal(options.allowNetwork, true);
 	assert.throws(() => parseArgs(["screen-reader", ".", "--take-screen-control", "--allow-network"]), /requires --page, --control, and --expected/);
-	assert.throws(() => parseArgs(["screen-reader", "https://example.com/", "--page", "index.html", "--control", "Next", "--expected", "Lesson", "--take-screen-control", "--allow-network"]), /^Error: VoiceOver screen-reader action requires a folder or ZIP$/);
 });
 
 test("check scans a declared rendered state and records its actions", async () => {

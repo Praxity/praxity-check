@@ -17,8 +17,8 @@ test("HTML feedback preserves state, unresolved evidence, skipped pages and revi
 	const page = { file: "lesson.html", url: "http://localhost/lesson.html" };
 	const report = createReport("/tmp/synthetic", true, { pages: [page], stubs: [{ file: "index.html", target: "lesson.html", resolved: true }] }, [{
 		page, audited: true, triage: { ok: true }, notes: ["Focus inspection stopped at the configured limit."],
-		findings: [{ what: "Text contrast is too low.", page: page.file, selector: "button", state: "menu-open", evidence: "2:1", fix: "Increase contrast.", confidence: "high", lens: "a11y", rule: "contrast", basis: "WCAG 1.4.3" }],
-		needsReview: [{ what: "Confirm the background colour.", page: page.file, state: "menu-open", evidence: "Image background", lens: "a11y", rule: "background", basis: "WCAG 1.4.3" }],
+		findings: [{ what: "Text contrast is too low.", page: page.file, selector: "button", state: "menu-open", evidence: "2:1", fix: "Increase contrast.", confidence: "high", rule: "contrast", basis: "WCAG 1.4.3" }],
+		needsReview: [{ what: "Confirm the background colour.", page: page.file, state: "menu-open", evidence: "Image background", rule: "background", basis: "WCAG 1.4.3" }],
 		untested: [{ type: "check", check: "focus", page: page.file, state: "menu-open", outcome: "untested", reason: "Inspection limit reached." }],
 	}, { page: { ...page, file: "blocked.html" }, audited: false, triage: { ok: false, reason: "Page did not load." }, findings: [], notes: [] }], [{ url: "https://invalid.example/image.png", method: "GET", resourceType: "image" }], false,
 	{ runtime: { name: "node", version: "test" }, browser: { engine: "chromium", version: "test" }, viewport: { width: 1280, height: 720 }, colorScheme: "light" }, []);

@@ -12,7 +12,7 @@ test('manual scoring counts defects once, separates clean false alarms, and vali
   const json = (name: string, value: unknown) => writeFile(join(dir,name),JSON.stringify(value));
   try {
     for (const name of ['input.pdf','page.png','facts.json','prompt.md','run.md','generator.py']) await writeFile(join(dir,name),name);
-    const manifest = {schemaVersion:'pdf-review-bundle-2',coverage:'all-pages',focus:'visual',checks:['design'],documentSha256:hash('input.pdf'),pageCount:2,selectedPages:[1,2],tier:'inference',artifacts:[1,2].map(page => ({page,image:'page.png',imageSha256:hash('page.png'),facts:'facts.json',factsSha256:hash('facts.json')}))};
+    const manifest = {schemaVersion:'pdf-review-bundle-3',coverage:'all-pages',focus:'visual',checks:['design'],documentSha256:hash('input.pdf'),pageCount:2,selectedPages:[1,2],tier:'inference',artifacts:[1,2].map(page => ({page,image:'page.png',imageSha256:hash('page.png'),facts:'facts.json',factsSha256:hash('facts.json')}))};
     await json('manifest.json',manifest);
     const finding = {page:1,check:'design',category:'observed-defect',confidence:'high',message:'Visible overlap',action:'Move text',consequence:'Text obscured',origin:'Inference',verification:'Inspect render',evidence:{observation:'Labels overlap'}};
     const review = {schemaVersion:'pdf-review-4',bundleSha256:hash(JSON.stringify(manifest)),focus:'visual',checks:['design'],documentSha256:hash('input.pdf'),tier:'inference',pagesReviewed:[1,2],reviewer:{model:'test-model'},findings:[finding,finding]};
@@ -66,7 +66,7 @@ test('manual scoring counts defects once, separates clean false alarms, and vali
     await json('changed-manifest.json',{...modernManifest,context:{use:'A different task'}});
     await json('changed-review.json',{...modernReview,bundleSha256:hash(JSON.stringify({...modernManifest,context:{use:'A different task'}}))});
     await assert.rejects(scoreRun(join(dir,'changed-repeat.json')),/Repeated case evidence changed/);
-    const boundManifest = {...modernManifest,schemaVersion:'pdf-review-bundle-2',coverage:'all-pages',artifacts:modernManifest.artifacts.map(a => ({...a,factsSha256:hash('facts.json')}))};
+    const boundManifest = {...modernManifest,schemaVersion:'pdf-review-bundle-3',coverage:'all-pages',artifacts:modernManifest.artifacts.map(a => ({...a,factsSha256:hash('facts.json')}))};
     await json('manifest.json',boundManifest);
     const boundReview = {...modernReview,schemaVersion:'pdf-review-4',bundleSha256:hash(JSON.stringify(boundManifest))};
     await json('review.json',boundReview);

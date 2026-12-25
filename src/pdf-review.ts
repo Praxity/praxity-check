@@ -99,17 +99,14 @@ export async function validatePdfReviewBundle(manifestPath: string, documentSha2
 	const bytes = await readPdfEvidence(manifestPath);
 	const bundle: unknown = JSON.parse(bytes.toString());
 	bundleObject(bundle);
-	if ((typeof bundle.schemaVersion !== "string" || !["pdf-review-bundle-1", "pdf-review-bundle-2", "pdf-review-bundle-3"].includes(bundle.schemaVersion)) || bundle.documentSha256 !== documentSha256) throw new Error("Bundle version or PDF hash mismatch");
+	if (bundle.schemaVersion !== "pdf-review-bundle-3" || bundle.documentSha256 !== documentSha256) throw new Error("Bundle version or PDF hash mismatch");
 	if (typeof bundle.pageCount !== "number" || !Number.isSafeInteger(bundle.pageCount) || bundle.pageCount < 1 || pageCount !== undefined && bundle.pageCount !== pageCount) throw new Error("Bundle page count mismatch");
 	if (!Array.isArray(bundle.selectedPages)) throw new Error("Invalid bundle selected pages");
 	const pages = selectReviewPages(bundle.pageCount, bundle.selectedPages);
-	if (bundle.tier !== "visual" && bundle.tier !== "usability" && bundle.tier !== "inference") throw new Error("Invalid bundle tier");
-	let checks: CheckDomain[] | undefined;
-	if (bundle.tier === "inference") {
-		if (bundle.focus !== "visual" && bundle.focus !== "usability" || !Array.isArray(bundle.checks) || bundle.checks.some(check => check !== "accessibility" && check !== "design")) throw new Error("Invalid bundle focus or check domains");
-		checks = parseChecks(bundle.checks.join(","));
-	}
-	if (["pdf-review-bundle-2", "pdf-review-bundle-3"].includes(String(bundle.schemaVersion)) && ((bundle.schemaVersion === "pdf-review-bundle-2" && bundle.tier !== "inference") || bundle.coverage !== (pages.length === bundle.pageCount ? "all-pages" : "sample"))) throw new Error("Invalid bound bundle selection or coverage");
+	if (bundle.tier !== "inference") throw new Error("Invalid bundle tier");
+	if (bundle.focus !== "visual" && bundle.focus !== "usability" || !Array.isArray(bundle.checks) || bundle.checks.some(check => check !== "accessibility" && check !== "design")) throw new Error("Invalid bundle focus or check domains");
+	const checks = parseChecks(bundle.checks.join(","));
+	if (bundle.coverage !== (pages.length === bundle.pageCount ? "all-pages" : "sample")) throw new Error("Invalid bound bundle selection or coverage");
 	const paths = [resolve(manifestPath)];
 	const fingerprint = async (path: unknown) => {
 		if (typeof path !== "string" || !path.trim()) throw new Error("Invalid artifact path");
@@ -125,7 +122,7 @@ export async function validatePdfReviewBundle(manifestPath: string, documentSha2
 		const imageSha256 = await fingerprint(artifact.image);
 		if (imageSha256 !== artifact.imageSha256) throw new Error("Artifact image hash mismatch");
 		const factsSha256 = await fingerprint(artifact.facts);
-		if ((["pdf-review-bundle-2", "pdf-review-bundle-3"].includes(String(bundle.schemaVersion)) || artifact.factsSha256 !== undefined) && factsSha256 !== artifact.factsSha256) throw new Error("Artifact facts hash mismatch");
+		if (factsSha256 !== artifact.factsSha256) throw new Error("Artifact facts hash mismatch");
 		artifacts.push({ page: artifact.page, imageSha256, factsSha256 });
 	}
 	if (artifacts.length !== pages.length) throw new Error("Missing selected-page artifact");
@@ -144,9 +141,9 @@ export type VerifiedPdfReviewBundle = Awaited<ReturnType<typeof validatePdfRevie
 export type AcceptedPdfReview = { review: PdfReview; normalized: ReturnType<typeof normalizePdfReview> };
 
 function validatePdfReviewBundleSelection(review: PdfReview, bundle: VerifiedPdfReviewBundle) {
-	if ((!["pdf-review-bundle-2", "pdf-review-bundle-3"].includes(String(bundle.schemaVersion)) || review.bundleSha256 !== bundle.manifestSha256)) throw new Error("PDF review bundle SHA-256 does not match; prepare a new review after changing evidence or context");
+	if (review.bundleSha256 !== bundle.manifestSha256) throw new Error("PDF review bundle SHA-256 does not match; prepare a new review after changing evidence or context");
 	if (review.tier !== bundle.tier) throw new Error("Review tier mismatch");
-	if ((review.focus !== bundle.focus || JSON.stringify([...review.checks].sort()) !== JSON.stringify([...(bundle.checks ?? [])].sort()))) throw new Error("Review focus or check domains mismatch");
+	if ((review.focus !== bundle.focus || JSON.stringify([...review.checks].sort()) !== JSON.stringify([...bundle.checks].sort()))) throw new Error("Review focus or check domains mismatch");
 	if (review.pagesReviewed.some(page => !bundle.pages.includes(page))) throw new Error("Review includes a page outside the bundle selected pages");
 }
 

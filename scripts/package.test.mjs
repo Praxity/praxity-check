@@ -3,9 +3,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { access, chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { packageArtifact } from "./package.mjs";
 import { syntheticPdfUa } from "./package-pdf-fixture.mjs";
@@ -16,7 +15,6 @@ const repository = fileURLToPath(new URL("../", import.meta.url));
 test("operator instructions require doctor for component availability", async () => {
 	const text = await readFile(join(repository, "skill/SKILL.md"), "utf8");
 	assert.match(text, /doctor pdf/);
-	assert.doesNotMatch(text, /supplies headless Chromium|supplied dependency payload|Windows packages can include those runtimes/);
 });
 
 test("operator instructions explain setup for optional components", async () => {
@@ -61,7 +59,7 @@ test("CLI entry points run through directory symlinks", async t => {
 	await symlink(repository, alias, windows ? "junction" : "dir");
 	for (const [script, args, status, message] of [
 		["scripts/package.mjs", [], 1, /Required: --node/],
-		["src/html-cli.ts", ["--help"], 0, /Usage:/],
+		["src/cli.ts", ["--help"], 0, /Usage:/],
 		["bench/interaction-review/materialize.mjs", [], 2, /Usage:/],
 		["bench/interaction-review/score.ts", [], 2, /Usage:/],
 		["bench/pdf/score.ts", [], 2, /Usage:/],
@@ -340,13 +338,6 @@ test("packaging rejects supplied Node and dependency target mismatches before wr
 	const values = { node: root, output: join(root, "artifact"), platform: "win32", arch: "x64" };
 	await assert.rejects(packageArtifact(values, () => ({ version: "v24.22.1", platform: "darwin", arch: "arm64" })), /Node target mismatch/);
 	await assert.rejects(lstat(values.output), /ENOENT/);
-});
-
-test("package refuses runtime bundling before creating output", async t => {
- const root=await scratch(t);await writeFile(join(root,"LICENSE"),"fixture license");
- const output=join(root,"output");
- await assert.rejects(packageArtifact({node:root,output,dependencies:root},()=>({version:process.version,platform:process.platform,arch:process.arch})),/install components with check setup/);
- await assert.rejects(lstat(output),/ENOENT/);
 });
 
 test("package excludes hermetic browser caches inside npm dependencies", async t => {

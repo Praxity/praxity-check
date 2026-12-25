@@ -85,7 +85,7 @@ test("acceptance rejects tampered retained evidence, changed context and bundle 
 });
 
 test("acceptance enforces the automated modern-review requirement before bundle reads", async (t) => {
-	const { directory, manifest, manifestPath, boundReview } = await retainedBundle();
+	const { directory, manifestPath, boundReview } = await retainedBundle();
 	t.after(() => rm(directory, { recursive: true, force: true }));
 	const { bundleSha256, ...unbound } = boundReview;
 	const legacy = { ...unbound, schemaVersion: "pdf-review-3" };
@@ -169,8 +169,10 @@ test("bound PDF imports retain normalized findings, partial coverage and overwri
 	}
 	const sample = { ...prepared.manifest, selectedPages: [2], coverage: "sample", artifacts: prepared.manifest.artifacts.filter(artifact => artifact.page === 2) };
 	await writeFile(manifestPath, JSON.stringify(sample));
-	await writeFile(manifestPath, JSON.stringify({ ...sample, schemaVersion: ["pdf-review-bundle-1"] }));
-	await assert.rejects(validatePdfReviewBundle(manifestPath, prepared.manifest.documentSha256, 2), /Bundle version/);
+	for (const schemaVersion of ["pdf-review-bundle-2", ["pdf-review-bundle-3"]]) {
+		await writeFile(manifestPath, JSON.stringify({ ...sample, schemaVersion }));
+		await assert.rejects(validatePdfReviewBundle(manifestPath, prepared.manifest.documentSha256, 2), /Bundle version/);
+	}
 	await writeFile(manifestPath, JSON.stringify({ ...sample, artifacts: [] }));
 	await assert.rejects(validatePdfReviewBundle(manifestPath, prepared.manifest.documentSha256, 2), /Missing selected-page/);
 	await writeFile(manifestPath, JSON.stringify({ ...sample, artifacts: [sample.artifacts[0], sample.artifacts[0]] }));

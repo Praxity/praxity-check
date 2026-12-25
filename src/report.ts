@@ -330,7 +330,6 @@ export function createReport(
 			what: "Several pages have the same title. Make sure each title describes its own page.",
 			page: group.pages[0] as string,
 			evidence: `title ${JSON.stringify(group.title)} is used by ${group.pages.length} pages: ${group.pages.map((page) => JSON.stringify(page)).join(", ")}`,
-			lens: "a11y",
 			basis: "WCAG 2.4.2 Page Titled (A)",
 			rule: "page-title-repeated",
 		});

@@ -151,7 +151,7 @@ must establish visible defects, contrast concerns and reader consequences.
 Font count, whitespace and mixed orientation alone are not defects.
 Model review remains inference, even when evidence hashes match.
 
-A pdf-review-4 import accepts a bound pdf-review-bundle-2 or -3 bundle.
+A pdf-review-4 import accepts only a bound pdf-review-bundle-3 bundle.
 Changing the renderer requires a newly prepared bundle and review.
 
 ## Comparing reports
@@ -169,11 +169,5 @@ as described in the shared report schema guide.
 
 ## Component provenance
 
-HTML reports add optional `environment.components`; PDF reports add optional
-`components`. These are compatible extensions of HTML v4 and PDF pdf-2. Older
-reports remain readable. Each entry records `id`, `version`, `path`, `source`
-(`setup`, `explicit`, `system`, or null when missing), `usable`, `pinned` and
-`inventory` (`intact`, `damaged`, `absent`, or `unmanaged`). An unknown observed
-version is null. Missing components retain not-run coverage and a setup command;
-they never establish a clean result. Only components used or required for the
-selected operation appear in its report.
+See [Component provenance](report-schema-v4.md#component-provenance) in the shared
+report schema guide.
