@@ -151,7 +151,7 @@ export async function pdfCli(args: string[]): Promise<number> {
 		else throw new Error(`Unsupported or incomplete PDF option: ${arg}. PDF options: --max-sparse-words, --review, --review-bundle, --json, --min-image-ppi, --paper-size, --pdfua, --verapdf, --min-confidence.`);
 	}
 	if (reviewBundle && !reviewPaths.length) throw new Error("--review-bundle requires --review");
-	if (options.tier === "inference" && !reviewPaths.length) throw new Error("--tier inference requires --review; prepare a review first with prepare-review --tier inference.");
+	if (options.tier === "inference" && !reviewPaths.length) throw new Error("--tier inference requires --review <bundle>/review.json and --review-bundle <bundle>/manifest.json. Prepare a manual PDF bundle with no external service calls using prepare-review <pdf> --checks <domains> --reviewer manual --classifier none --output <new-directory> (preserving your --checks choice). Passing explicit --tier inference to prepare-review selects external Codex by default unless you pass --reviewer manual. --classifier jev runs independently if set.");
 	if (options.tier === "deterministic" && reviewPaths.length) throw new Error("--review requires --tier inference.");
 	const target = resolve(args[1]!);
 	if (json) {

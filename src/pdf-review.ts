@@ -175,7 +175,7 @@ export function selectReviewPages(count: number, requested?: number[]): number[]
 }
 
 export async function preparePdfReview(path: string, options: { tier: CheckTier; focus?: ReviewFocus; checks?: string; designEvidence?: boolean; minTextSizePt?: number; output?: string; pages?: number[]; audience?: string; use?: string }) {
-	if (parseTier(options.tier) !== "inference") throw new Error("prepare-review requires --tier inference; use check for deterministic checks.");
+	if (parseTier(options.tier) !== "inference") throw new Error("prepare-review does not run --tier deterministic. Use check for automated checks. To prepare a manual PDF review bundle with no external service calls, omit --tier, preserve your --checks choice, and pass --reviewer manual --classifier none --output <new-directory>. Passing explicit --tier inference selects external Codex by default unless you pass --reviewer manual. --classifier jev runs independently if set.");
 	const focus: ReviewFocus = options.focus ?? "visual";
 	if (focus !== "visual" && focus !== "usability") throw new Error("--focus must be visual or usability");
 	const checks = parseChecks(options.checks ?? "accessibility");

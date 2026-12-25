@@ -21,7 +21,7 @@ export function selectChecks(options: SelectionOptions, defaults = "accessibilit
 export function validateHtmlSelection(command: string, options: SelectionOptions) {
 	const selection = selectChecks({ ...options, tier: options.tier ?? (command === "prepare-review" ? "inference" : "deterministic") });
 	if (selection.checks.includes("design")) throw new Error("Design checks are not supported for HTML, folders or SCORM ZIPs; no design assessment was performed.");
-	if (command === "prepare-review" && selection.tier !== "inference") throw new Error("prepare-review requires --tier inference; use check for deterministic checks.");
+	if (command === "prepare-review" && selection.tier !== "inference") throw new Error("prepare-review does not run --tier deterministic. Use check for automated checks. To prepare a manual HTML review bundle with no external service calls, omit --tier and pass --reviewer manual --classifier none --output <new-directory>. Passing explicit --tier inference selects external Codex by default unless you pass --reviewer manual. --classifier jev runs independently if set.");
 	return selection;
 }
 

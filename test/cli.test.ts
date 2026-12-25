@@ -22,6 +22,36 @@ test("--help prints usage and exits successfully", async () => {
 	assert.equal(stderr, "");
 });
 
+test("--help warns about external review services and gates PDF design flags", async () => {
+	const { stdout } = await exec(process.execPath, [CLI, "--help"]);
+	assert.match(stdout, /prepare-review can send course content to external services\./);
+	assert.match(stdout, /Pass --reviewer manual --classifier none so Check makes no service calls\./);
+	assert.doesNotMatch(stdout, /prepare-review <pdf> --tier inference/);
+	for (const flag of ["--min-image-ppi", "--max-sparse-words", "--paper-size"]) assert.match(stdout, new RegExp(`${flag} .*\\(automated runs with --checks design or accessibility,design\\)`));
+});
+
+test("review errors give a manual path with no service calls that keeps the original checks", async () => {
+	const stderrOf = async (args: string[]) => {
+		const error: unknown = await exec(process.execPath, [CLI, ...args]).then(() => assert.fail(`${args.join(" ")} succeeded`), (e: unknown) => e);
+		assert.ok(error && typeof error === "object" && "stderr" in error && "code" in error);
+		assert.equal(error.code, 2);
+		return String(error.stderr);
+	};
+	const pdf = fileURLToPath(new URL("fixtures/pdf-facts.pdf", import.meta.url));
+	const services = /Passing explicit --tier inference (to prepare-review )?selects external Codex by default unless you pass --reviewer manual\. --classifier jev runs independently if set\./;
+	const html = await stderrOf(["prepare-review", ".", "--tier", "deterministic"]);
+	assert.match(html, /To prepare a manual HTML review bundle with no external service calls, omit --tier and pass --reviewer manual --classifier none --output <new-directory>\./);
+	assert.match(html, services);
+	const prepare = await stderrOf(["prepare-review", pdf, "--checks", "design", "--tier", "deterministic"]);
+	assert.match(prepare, /omit --tier, preserve your --checks choice, and pass --reviewer manual --classifier none --output <new-directory>\./);
+	assert.match(prepare, services);
+	const imported = await stderrOf(["check", pdf, "--checks", "design", "--tier", "inference"]);
+	assert.match(imported, /--tier inference requires --review <bundle>\/review\.json and --review-bundle <bundle>\/manifest\.json\./);
+	assert.match(imported, /prepare-review <pdf> --checks <domains> --reviewer manual --classifier none --output <new-directory> \(preserving your --checks choice\)/);
+	assert.match(imported, services);
+	for (const stderr of [html, prepare, imported]) assert.doesNotMatch(stderr, /requires --tier inference|prepare-review --tier inference\./);
+});
+
 test("screen-reader requires explicit permission before taking screen control", async () => {
 	await assert.rejects(
 		exec(process.execPath, [CLI, "screen-reader", "."]),
