@@ -61,6 +61,8 @@ jobs:
         run: node --test test/pdf*.test.ts test/components.test.ts test/setup.test.ts
       - name: Page path tests
         run: node --test test/discover.test.ts
+      - name: Start a Codex installed by npm
+        run: node --test --test-name-pattern="npm installed on Windows" test/review-runner.test.ts
       - name: Pack and install into a clean npm project
         shell: pwsh
         run: |
