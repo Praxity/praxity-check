@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-
 import { mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { auditHtml, withAuditContext } from "./html-audit.ts";
@@ -286,8 +284,4 @@ The model reported ${[["issue", report.feedback.findings.length], ["question", r
 		await server?.close().catch(() => {});
 		await input?.cleanup().catch(() => {});
 	}
-}
-
-if (import.meta.main) {
-	process.exitCode = await htmlCli(process.argv.slice(2));
 }

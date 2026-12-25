@@ -61,7 +61,7 @@ test("CLI entry points run through directory symlinks", async t => {
 	await symlink(repository, alias, windows ? "junction" : "dir");
 	for (const [script, args, status, message] of [
 		["scripts/package.mjs", [], 1, /Required: --node/],
-		["src/html-cli.ts", ["--help"], 0, /Usage:/],
+		["src/cli.ts", ["--help"], 0, /Usage:/],
 		["bench/interaction-review/materialize.mjs", [], 2, /Usage:/],
 		["bench/interaction-review/score.ts", [], 2, /Usage:/],
 		["bench/pdf/score.ts", [], 2, /Usage:/],
