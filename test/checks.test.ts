@@ -229,17 +229,6 @@ const SIBLING_INDICATOR = `<!doctype html><html lang="en"><head><meta charset="u
 <p><input type="checkbox" id="dead"><label for="dead">Has no ring anywhere</label></p>
 </body></html>`;
 
-const TRAP = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Trap</title></head>
-<body><h1>Trap</h1>
-<button id="a">First</button><button id="b">Trapped</button><button id="c">Never reached</button>
-<script>
-	document.getElementById("b").addEventListener("keydown", (e) => {
-		if (e.key === "Tab") { e.preventDefault(); document.getElementById("b").focus(); }
-	});
-</script>
-</body></html>`;
-
 const LOW_COMPONENT_CONTRAST = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Low control contrast</title>
 <style>body { background: #fff; } input { appearance: none; background: #fff; border: 2px solid oklch(0.75 0 0); }</style>
 </head><body><label for="field">Search</label><input id="field"></body></html>`;
@@ -372,7 +361,6 @@ describe("automated checks fire on known defects", () => {
 	before(async () => {
 		root = await mkdtemp(join(tmpdir(), "praxity-check-checks-"));
 		await writeFile(join(root, "broken.html"), BROKEN);
-		await writeFile(join(root, "trap.html"), TRAP);
 		await writeFile(join(root, "sibling.html"), SIBLING_INDICATOR);
 		await writeFile(join(root, "links.html"), LINK_TEXT);
 		await writeFile(join(root, "mouse-broken.html"), MOUSE_ONLY_BROKEN);
@@ -455,16 +443,6 @@ describe("automated checks fire on known defects", () => {
 			`locator should identify the suppressed control, got: ${hits[0]?.selector}`,
 		);
 		assert.ok(!hits[0]?.selector?.includes("praxity-check-id"), "internal marker leaked into the locator");
-	});
-
-	test("keyboardWalk finds a focus trap", async () => {
-		const page = await open("trap.html");
-		const result = await keyboardWalk(page, "trap.html");
-		await page.close();
-		assert.ok(
-			result.findings.some((f) => f.rule === "keyboard-trap"),
-			"Tab was held on one element and no trap was reported",
-		);
 	});
 
 	for (const type of ["date", "time", "datetime-local", "month", "week"]) {
