@@ -1,5 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
-import { join, relative, resolve, sep } from "node:path";
+import path, { join, relative, resolve } from "node:path";
 
 export interface DiscoveredPage {
 	file: string;
@@ -58,7 +58,11 @@ function isStub(html: string): boolean {
 }
 
 function toUrl(origin: string, file: string): string {
-	return `${origin}/${file.split(sep).map(encodeURIComponent).join("/")}`;
+	return `${origin}/${file.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+export function packagePath(root: string, full: string, { relative, sep }: Pick<typeof path, "relative" | "sep"> = path): string {
+	return relative(root, full).split(sep).join("/");
 }
 
 export async function discover(root: string, origin: string): Promise<Discovery> {
@@ -69,7 +73,7 @@ export async function discover(root: string, origin: string): Promise<Discovery>
 	const stubs: RedirectStub[] = [];
 
 	for (const full of files.sort()) {
-		const file = relative(root, full);
+		const file = packagePath(root, full);
 		const html = await readFile(full, "utf-8");
 		const hop = redirect(html);
 

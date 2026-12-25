@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 import test from "node:test";
 
-import { discover } from "../src/discover.ts";
+import { discover, packagePath } from "../src/discover.ts";
+import { parseScenarios } from "../src/scenarios.ts";
 
 test("discover separates redirect stubs from auditable pages", async (t) => {
 	const root = await mkdtemp(join(tmpdir(), "praxity-check-discover-test-"));
@@ -63,11 +64,18 @@ test("discover separates redirect stubs from auditable pages", async (t) => {
 		});
 
 		await t.test("finds nested pages and skips dependency and dot directories", () => {
-			assert.ok(result.pages.some(({ file }) => file === join("nested", "page.htm")));
+			assert.ok(result.pages.some(({ file, url }) => file === "nested/page.htm" && url === "http://127.0.0.1:3000/nested/page.htm"));
 			assert.ok(![...result.pages, ...result.stubs].some(({ file }) => file.includes("node_modules")));
 			assert.ok(![...result.pages, ...result.stubs].some(({ file }) => file.includes(".hidden")));
 		});
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
+});
+
+test("page paths match the scenario format on Windows and keep literal backslashes elsewhere", () => {
+	const page = packagePath("C:\\courses\\demo", "C:\\courses\\demo\\lessons\\unit 1\\page2.html", win32);
+	assert.equal(page, "lessons/unit 1/page2.html");
+	assert.equal(parseScenarios({ scenarios: [{ id: "open", page, actions: [{ action: "click", selector: "button" }] }] })[0]?.page, page);
+	assert.equal(packagePath("/courses/demo", "/courses/demo/lessons/a\\b.html", posix), "lessons/a\\b.html");
 });
